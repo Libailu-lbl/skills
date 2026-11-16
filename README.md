@@ -5,6 +5,7 @@
 | Skill | 一句话 | 版本 |
 |---|---|---|
 | [`safety-desk-skill`](safety-desk-skill/) | 离线优先的个人业务工作台：多模块台账 + A4 打印 / Excel / Word 出件 + 角色权限，双击 `index.html` 即用 | v1.0.0 |
+| [`no-admin-cleanup-skill`](no-admin-cleanup-skill/) | 无管理员权限下的 Windows 清理：A/B/C 三级风险分级 + 只读扫描器 + 「删除≠释放」等 12 条实测踩坑 | v1.0.0 |
 
 ---
 
