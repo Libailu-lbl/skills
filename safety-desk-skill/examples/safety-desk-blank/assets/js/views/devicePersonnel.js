@@ -158,12 +158,12 @@ SD.views.devicePersonnel = (function () {
       cg.appendChild(chip);
     });
     var spacer = bar.querySelector('.spacer');
-    var q = U.h('<input class="input" placeholder="搜姓名 / 工号 / 编号 / 部门 / 岗位" style="width:210px" data-keep-focus="device">');
+    var q = U.h('<input class="input w-210" placeholder="搜姓名 / 工号 / 编号 / 部门 / 岗位" data-keep-focus="device" aria-label="搜索设备人员">');
     q.value = f.q || '';
     q.addEventListener('input', U.debounce(function () { f.q = q.value; redraw(); }, 250));
     spacer.appendChild(q);
     /* Excel 导入 / 导出（2026-10-27：台账数据来源改为导入，内置名单已移除） */
-    var impBtn = U.h('<button class="btn sm ghost" title="从 .xlsx / .csv 批量导入台账">' +
+    var impBtn = U.h('<button class="btn sm ghost" data-write title="从 .xlsx / .csv 批量导入台账">' +
       SD.icons.get('upload', 14) + '导入 Excel</button>');
     impBtn.addEventListener('click', function () {
       SD.comp.excelIO.openImport({
@@ -189,7 +189,7 @@ SD.views.devicePersonnel = (function () {
     }
     spacer.appendChild(expBtn);
 
-    var addBtn = U.h('<button class="btn sm primary">' + SD.icons.get('plus', 14) + '新增设备人员</button>');
+    var addBtn = U.h('<button class="btn sm primary" data-write>' + SD.icons.get('plus', 14) + '新增设备人员</button>');
     addBtn.addEventListener('click', function () { openForm(ctx, null); });
     spacer.appendChild(addBtn);
     host.appendChild(bar);
@@ -302,8 +302,8 @@ SD.views.devicePersonnel = (function () {
         SD.comp.dropdown.open({
           anchor: el,
           items: [
-            { act: 'edit', text: '编辑' },
-            { act: 'del', text: '删除', danger: true }
+            { act: 'edit', text: '编辑', write: true },
+            { act: 'del', text: '删除', danger: true, write: true }
           ],
           onPick: function (it) {
             var cur = (SD.app.state.summary.devicePersonnel || []).filter(function (x) { return x.id === id; })[0] || r;

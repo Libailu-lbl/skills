@@ -148,7 +148,7 @@ SD.views.hazard = (function () {
         if (v.dueDate && v.dueDate !== h.dueDate) {
           patch.flow = (h.flow || []).concat([{
             at: s.today + ' ' + new Date().toTimeString().slice(0, 5),
-            by: '王安全', from: '—', to: '—',
+            by: SD.CONFIG.operatorName, from: '—', to: '—',
             note: '编辑：整改期限由 ' + h.dueDate + ' 调整为 ' + v.dueDate +
                   '（原始期限 ' + (h.originalDueDate || h.dueDate) + ' 不变）。' + (v.note || '')
           }]);
@@ -226,7 +226,7 @@ SD.views.hazard = (function () {
         '<div class="field full"><span class="req">隐患编号</span>' +
           '<input class="input" id="f_code" value="' + U.esc(SD.code.next('hazard')) + '"' +
             ' placeholder="' + U.esc(SD.code.sample('hazard')) + '">' +
-          '<div class="t-3 t-sm" style="margin-top:4px">' +
+          '<div class="t-3 t-sm mt-4">' +
             '默认顺延填入下一个可用编号，可手动修改；不可为空；隐患台账内不可重复</div>' +
         '</div>' +
         '<label class="field full"><span class="req">隐患标题</span>' +
@@ -237,7 +237,7 @@ SD.views.hazard = (function () {
           '<option value="major">重大（红）</option><option value="large" selected>较大（橙）</option>' +
           '<option value="general">一般（黄）</option></select></label>' +
         '<label class="field"><span>法定口径</span>' +
-          '<input class="input" id="f_stat" value="一般事故隐患" readonly style="background:var(--surface-2)"></label>' +
+          '<input class="input input-readonly" id="f_stat" value="一般事故隐患" readonly></label>' +
         '<label class="field"><span class="req">责任部门</span>' +
           '<input class="input" id="f_dept" list="f_dept_list" placeholder="如：生产一部"><datalist id="f_dept_list">' +
           depts.map(function (d) { return '<option value="' + U.esc(d) + '">'; }).join('') + '</datalist></label>' +
@@ -252,11 +252,11 @@ SD.views.hazard = (function () {
         /* 照片：占位容器，弹窗进 DOM 后由 photoPicker 挂载（控件内含按钮，不能用 label 包） */
         '<div class="field full"><span>隐患照片</span>' +
           '<div class="ph-slot" id="f_photos" data-max="3"></div>' +
-          '<div class="t-3 t-sm" style="margin-top:4px">最多 3 张，自动压到 1000px；' +
+          '<div class="t-3 t-sm mt-4">最多 3 张，自动压到 1000px；' +
             '存进隐患台账，出整改通知书时可直接带上</div>' +
         '</div>' +
       '</div>' +
-      '<p class="t-3 t-sm" style="margin-top:2px">说明：法定口径按等级自动归类 —— 「重大」→ 重大事故隐患，「较大/一般」→ 一般事故隐患。</p>';
+      '<p class="t-3 t-sm mt-2">说明：法定口径按等级自动归类 —— 「重大」→ 重大事故隐患，「较大/一般」→ 一般事故隐患。</p>';
 
     var dlg = SD.comp.dialog.open({
       title: '登记隐患', width: 620, body: body, okText: '登记',
@@ -321,7 +321,7 @@ SD.views.hazard = (function () {
     var isDelay = (to === 'delayed');
 
     var body =
-      '<p class="t-2 t-sm" style="margin-bottom:12px">' +
+      '<p class="t-2 t-sm mb-12">' +
         '隐患：' + U.esc(h.code) + ' · ' + U.esc(h.title) + '<br>' +
         '当前状态：' + B().status(h.status) + '　→　目标状态：' + B().status(to) +
       '</p>' +
@@ -391,10 +391,10 @@ SD.views.hazard = (function () {
         (h.delayReason ? '<label class="field full"><span>延期原因</span><div>' + U.esc(h.delayReason) +
           '（批准人：' + U.esc(h.delayApprovedBy || '—') + '）</div></label>' : '') +
       '</div>' +
-      '<div style="margin-top:6px"><div class="b t-sm" style="margin-bottom:8px">流转记录</div>' + tl + '</div>' +
-      '<div style="margin-top:12px;display:flex;gap:8px">' +
+      '<div class="mt-6"><div class="b t-sm mb-8">流转记录</div>' + tl + '</div>' +
+      '<div class="row-actions">' +
         '<button class="btn sm primary" id="d_print">打印整改通知书</button>' +
-        '<span class="t-3 t-sm" style="align-self:center">按企业现行通知书版式出 A4 纸质件</span>' +
+        '<span class="t-3 t-sm self-center">按企业现行通知书版式出 A4 纸质件</span>' +
       '</div>';
 
     var dlg = SD.comp.dialog.open({
@@ -421,14 +421,14 @@ SD.views.hazard = (function () {
 
   function opsItems(h) {
     var items = SD.metrics.nextOptions(h.status).map(function (o) {
-      return { act: 'advance', to: o, text: advanceLabel(o), primary: true };
+      return { act: 'advance', to: o, text: advanceLabel(o), primary: true, write: true };
     });
     items.push({ act: 'notice', text: '整改通知书（打印/Word）' });
-    items.push({ act: 'edit', text: '编辑' });
+    items.push({ act: 'edit', text: '编辑', write: true });
     if (h.status !== 'closed' && h.status !== 'void') {
-      items.push({ act: 'void', text: '作废', danger: true });
+      items.push({ act: 'void', text: '作废', danger: true, write: true });
     }
-    items.push({ act: 'del', text: '删除', danger: true });
+    items.push({ act: 'del', text: '删除', danger: true, write: true });
     items.push({ act: 'detail', text: '查看详情' });
     return items;
   }
@@ -520,13 +520,13 @@ SD.views.hazard = (function () {
     bar.appendChild(deptFg);
 
     // 搜索
-    var q = U.h('<input class="input" placeholder="搜标题 / 编号 / 部门 / 责任人" style="width:190px" data-keep-focus="hazard">');
+    var q = U.h('<input class="input w-190" placeholder="搜标题 / 编号 / 部门 / 责任人" data-keep-focus="hazard" aria-label="搜索隐患">');
     q.value = f.q || '';
     q.addEventListener('input', U.debounce(function () { f.q = q.value; redraw(); }, 250));
     bar.appendChild(q);
 
     // 登记按钮
-    var addBtn = U.h('<button class="btn primary">' + SD.icons.get('plus', 15) + '登记隐患</button>');
+    var addBtn = U.h('<button class="btn primary" data-write>' + SD.icons.get('plus', 15) + '登记隐患</button>');
     addBtn.addEventListener('click', function () { openCreate(ctx, s); });
     bar.appendChild(addBtn);
 
@@ -590,7 +590,7 @@ SD.views.hazard = (function () {
       {
         key: 'severity', title: '等级', sortable: true,
         render: function (r) {
-          return '<span style="display:inline-flex;align-items:center;gap:6px">' +
+          return '<span class="sev-cell">' +
             '<i class="lv-dot ' + (r.severity === 'major' ? 'major' : (r.severity === 'large' ? 'large' : 'general')) + '"></i>' +
             B().severity(r.severity) + '</span>' +
             '<div class="cell-sub">' + U.esc(r._statutoryName) + '</div>';
@@ -605,7 +605,7 @@ SD.views.hazard = (function () {
           if (r._overdue) extra = ' ' + B().overdue(r._overdueDays);
           else if (r._soon) extra = ' ' + B().soon(r._daysLeft);
           if (r._delayedTrack) extra += ' ' + B().delayed(r.delayCount);
-          return '<span class="num">' + U.esc(r.dueDate || '—') + '</span><div style="margin-top:3px">' + extra + '</div>';
+          return '<span class="num">' + U.esc(r.dueDate || '—') + '</span><div class="mt-3">' + extra + '</div>';
         }
       },
       { key: 'status', title: '状态', sortable: true, render: function (r) { return B().status(r.status); } },

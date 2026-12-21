@@ -15,16 +15,10 @@ SD.views = SD.views || {};
 SD.views.specPermit = (function () {
   var U = SD.utils;
 
-  /* 状态流转（与 schema.md 一致） */
-  var TRANSITIONS = {
-    draft:    ['pending'],
-    pending:  ['approved', 'void'],
-    approved: ['working', 'void'],
-    working:  ['done'],
-    done:     [],
-    void:     []
-  };
-  var TRANS_NAME = { pending: '提交审批', approved: '批准作业', working: '开工', done: '标记完工', void: '作废' };
+  /* 状态流转与动作名（★ 2026-12-21 第三批 #9）：唯一来源在 metrics.js，
+     与 app.completeTodo 的待办一键推进共用同一张表，不再各写一份 */
+  var TRANSITIONS = SD.metrics.PERMIT_TRANSITIONS;
+  var TRANS_NAME = SD.metrics.PERMIT_ACTION_NAME;
 
   var CHIPS = [
     { v: 'all', n: '全部' }, { v: 'draft', n: '草稿' }, { v: 'pending', n: '待审批' },
@@ -43,34 +37,12 @@ SD.views.specPermit = (function () {
      归月口径：取**计划开始日期 planStart** 所在月（跨月作业只算开始月，不重复出现）；
      planStart 缺失的旧数据回退 planEnd，仍没有则归入「当月」，避免记录从月视图里消失。
      月份只是**视图过滤**：数据、状态机、编号、统计口径（metrics）都不动。 */
-  function monthOf(dateStr) {
-    var m = String(dateStr == null ? '' : dateStr).slice(0, 7);
-    var hit = /^(\d{4})-(\d{2})$/.exec(m);
-    if (!hit) return '';
-    var mo = Number(hit[2]);
-    /* 「2019-13」这种脏值也要判无效：<input type="month"> 认不了，列表会莫名空掉 */
-    return (mo >= 1 && mo <= 12) ? m : '';
-  }
-
-  /** 作业票归哪个月（见上面的口径说明） */
-  function monthOfPermit(p, fallback) {
-    return monthOf(p && p.planStart) || monthOf(p && p.planEnd) || fallback;
-  }
-
-  /** '2026-10' → '2026年10月' */
-  function fmtMonth(m) {
-    if (!m) return '';
-    return m.slice(0, 4) + '年' + Number(m.slice(5, 7)) + '月';
-  }
-
-  /** 月份加减（跨年自动处理）：('2026-01', -1) → '2025-12' */
-  function shiftMonth(m, delta) {
-    var y = Number(m.slice(0, 4));
-    var mo = Number(m.slice(5, 7)) + delta;
-    y += Math.floor((mo - 1) / 12);
-    mo = ((mo - 1) % 12 + 12) % 12 + 1;
-    return y + '-' + (mo < 10 ? '0' : '') + mo;
-  }
+  /* ★ 2026-12-21 第三批 #9：月份工具统一用 SD.comp.monthNav（components/yearBar.js） */
+  var MB = SD.comp.yearBar;
+  function monthOf(dateStr) { return MB.monthOf(dateStr); }
+  function monthOfPermit(p, fallback) { return MB.monthOfRecord(p, ['planStart', 'planEnd'], fallback); }
+  var fmtMonth = MB.fmtMonth;
+  var shiftMonth = MB.shiftMonth;
 
   /** 按状态口径统计一批作业票（与 metrics.permitSummary 同口径，只是范围限定在某月） */
   function tally(list) {
@@ -170,7 +142,7 @@ SD.views.specPermit = (function () {
   function transition(ctx, p, to) {
     var payload = { status: to };
     if (to === 'approved') {
-      payload.approvedBy = '王安全';
+      payload.approvedBy = SD.CONFIG.operatorName;
       payload.approvedAt = ctx.summary.today + ' ' + new Date().toTimeString().slice(0, 5);
     }
     SD.api.updateWorkPermit(p.id, payload)
@@ -204,22 +176,14 @@ SD.views.specPermit = (function () {
 
     /* ---------- 月份切换条 ---------- */
     var mbar = U.h('<div class="filters month-bar">' +
-      '<div class="month-nav">' +
-        '<button type="button" class="btn sm ghost js-m-prev" title="上一月" aria-label="上一月">‹</button>' +
-        '<input type="month" class="input js-m-input" value="' + U.esc(f.month) + '" aria-label="选择月份">' +
-        '<button type="button" class="btn sm ghost js-m-next" title="下一月" aria-label="下一月">›</button>' +
-        (f.month === CUR_MONTH ? '' : '<button type="button" class="btn sm ghost js-m-now">回到本月</button>') +
-      '</div>' +
       '<div class="spacer"></div>' +
       '<span class="t-3 t-sm">' + U.esc(fmtMonth(f.month)) + ' 共 ' + w.total + ' 张' +
         (s.workPermits.length !== w.total ? ' · 全部 ' + s.workPermits.length + ' 张' : '') + '</span>' +
       '</div>');
-    mbar.querySelector('.js-m-prev').addEventListener('click', function () { goMonth(shiftMonth(f.month, -1)); });
-    mbar.querySelector('.js-m-next').addEventListener('click', function () { goMonth(shiftMonth(f.month, 1)); });
-    var mInput = mbar.querySelector('.js-m-input');
-    mInput.addEventListener('change', function () { goMonth(mInput.value); });
-    var mNow = mbar.querySelector('.js-m-now');
-    if (mNow) mNow.addEventListener('click', function () { goMonth(CUR_MONTH); });
+    /* 公共月份条（★ 第三批 #9）直接插在 .month-bar 首位，DOM 层级与原版一致 */
+    mbar.insertBefore(SD.comp.monthNav.build({
+      value: f.month, cur: CUR_MONTH, keepFocus: 'permitMonth', onChange: goMonth
+    }), mbar.querySelector('.spacer'));
     host.appendChild(mbar);
 
     /* ---------- 指标卡（范围 = 当前所选月份） ---------- */
@@ -249,11 +213,11 @@ SD.views.specPermit = (function () {
     });
     var spacer = bar.querySelector('.spacer');
     // 搜索（类型 / 编号 / 地点 / 部门 / 负责人 / 监护人 / 作业人员）
-    var q = U.h('<input class="input" placeholder="搜类型 / 编号 / 地点 / 人员" style="width:200px" data-keep-focus="permit">');
+    var q = U.h('<input class="input w-200" placeholder="搜类型 / 编号 / 地点 / 人员" data-keep-focus="permit" aria-label="搜索作业票">');
     q.value = f.q || '';
     q.addEventListener('input', U.debounce(function () { f.q = q.value; redraw(); }, 250));
     spacer.appendChild(q);
-    var addBtn = U.h('<button class="btn sm primary">' + SD.icons.get('plus', 14) + '新增作业票</button>');
+    var addBtn = U.h('<button class="btn sm primary" data-write>' + SD.icons.get('plus', 14) + '新增作业票</button>');
     addBtn.addEventListener('click', function () { openForm(ctx, null); });
     spacer.appendChild(addBtn);
     host.appendChild(bar);
@@ -379,12 +343,12 @@ SD.views.specPermit = (function () {
         if (!p) return;
         var items = [];
         (TRANSITIONS[p.status] || []).forEach(function (to) {
-          items.push({ act: 'to:' + to, text: TRANS_NAME[to] + '（' + (SD.dict.itemOf(SD.dict.DICT.permitStatus, to) || {}).n + '）', primary: true });
+          items.push({ act: 'to:' + to, text: TRANS_NAME[to] + '（' + (SD.dict.itemOf(SD.dict.DICT.permitStatus, to) || {}).n + '）', primary: true, write: true });
         });
         items.push({ act: 'photos', text: '照片（打印 / Word）' });
-        items.push({ act: 'edit', text: '编辑' });
-        if (p.status !== 'void') items.push({ act: 'void', text: '作废', danger: true });
-        items.push({ act: 'del', text: '删除', danger: true });
+        items.push({ act: 'edit', text: '编辑', write: true });
+        if (p.status !== 'void') items.push({ act: 'void', text: '作废', danger: true, write: true });
+        items.push({ act: 'del', text: '删除', danger: true, write: true });
 
         SD.comp.dropdown.open({
           anchor: btn,

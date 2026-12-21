@@ -163,7 +163,7 @@ SD.comp.formDialog = (function () {
   function buildBody(fields, values) {
     return '<div class="grid-form">' + fields.map(function (f) {
       var ctl = controlHtml(f, values);
-      var help = f.help ? '<div class="t-3 t-sm" style="margin-top:4px">' + U.esc(f.help) + '</div>' : '';
+      var help = f.help ? '<div class="t-3 t-sm mt-4">' + U.esc(f.help) + '</div>' : '';
       // photos / people 控件内部有按钮和 input，放进 <label> 会被当成 labelable 控件，
       // 点空白处会误触发「添加」，所以这两项改用 div 包；
       // code 同理（曾是「输入框 + 默认按钮」组合，按钮放进 label 点按钮会连带触发 label 行为）；

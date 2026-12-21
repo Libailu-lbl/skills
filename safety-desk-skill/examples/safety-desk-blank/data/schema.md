@@ -41,6 +41,11 @@
 统一响应包（建议）：`{ code: 0, message: "ok", data: <上表返回结构> }`。
 `dataSource.js` 里已做兼容：若后端直接返回裸对象/数组也能解析。
 
+**★ 2026-12-21（v1.5.0）real 请求错误约定**：`request()` 把失败统一成 `Error`，可直接展示：
+`e.kind` ∈ `network | timeout | http | parse | biz`（超时与 `AbortController` 中止归 `timeout`），
+`e.message` 中文说明，`e.status`（HTTP 状态，http / biz 时有）、`e.code`（业务码，biz 时有）、
+`e.path`（接口路径）。`204 / 205`、`200` 空响应体解析为 `null`。契约测试见 `safety-desk_dev/smoke_contract.js`。
+
 ---
 
 ## 1. hazard —— 隐患（核心实体）
@@ -787,6 +792,11 @@ base64 解成 PNG 嵌进 `xl/media/image1.png` + `xl/drawings/drawing1.xml`（on
 - `app.refreshAll` 在中央统一门禁：路由声明了 `perm` 且 `auth.can(perm)` 为 false → 渲染「无权限」占位页。
 - 另有**写操作兜底拦截** `app.js → installWriteGuard()`：受限态下点新增 / 编辑 / 删除 / 保存一类
   按钮直接拦下并提示输密码。
+  **★ 2026-12-21（v1.5.0）起守卫只认显式 `[data-write]` 属性**（不再靠 `.btn.primary / .btn.danger /
+  [data-act="edit"]` 等选择器猜）：各视图写按钮人工标 `data-write`，下拉菜单写项用
+  `dropdown.open({ items: [{ act, text, write: true }] })`，`dialog.open({ onOk })` 且非 `readonly`
+  时确定键自动带 `data-write`；只读弹窗关闭、错误态重试、打印不再被误伤。
+  无权限占位页的「切换为安全员（全权）」改走六位密码弹窗（`openPinDialog`），不再免密直切。
 - **★ 2026-11-10 起「打印」与「导出」分开**：受限用户**只能查看与打印**，导出全部锁定。
   - 判定入口 `SD.auth.canExport()`（= `can('data.export')`），提示文案唯一口径 `SD.auth.DENY_EXPORT_MSG`。
   - 三层防护：① 按钮 `is-locked` + 禁用（模块内导出按钮）；② `app.js → installExportGuard()`
@@ -887,3 +897,59 @@ base64 解成 PNG 嵌进 `xl/media/image1.png` + `xl/drawings/drawing1.xml`（on
 | `createKeyWork(payload)` | 新增，id 前缀 `KW` |
 | `updateKeyWork(id, patch)` | 局部更新（推进 / 编辑都走它） |
 | `removeKeyWork(id)` | 物理删除（确认框二次确认后调用） |
+
+---
+
+## 13. 本机快照与写入约定（★ 2026-12-21，v1.5.0）
+
+> 对应 `assets/js/store.js`、`assets/js/app.js`；本节是 v1.5.0 四批整改后的**本机存储 / 写入 / 容错契约**。
+
+### 13.1 localStorage 快照（键名 `SD.CONFIG.storageKey`，默认 `sd_safety_desk_v1`）
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `rev` | number | **单调递增版本号**（v1.5.0 新增）。旧快照无此字段按 0 处理；落盘时放在 JSON 第一字段，`readStoredRev()` 用正则只读头部。每次写入取「内存 `rev` / localStorage 已有 `rev`」的较大者 +1 |
+| `version` | number | 数据结构版本，默认 1 |
+| `source` | string | 数据来源；单机版固定 `'local'` |
+| `thresholds` | object | `soonDays` / `certWarnDays` / `certNoticeDays` |
+| `data` | object | 13 类台账，字段清单唯一来源 `SD.store.DATA_KEYS` |
+| `dirty` | boolean | 是否有未同步到后端的本地改动 |
+| `savedAt` | string | 最近一次保存时间（ISO 8601） |
+| `settings` | object | 工作台外观：`appName` / `appSub` / `appIcon` |
+
+> 大图与文档附件仍由 `photoVault` 外置到 IndexedDB（`vault:<key>` / `vault:doc:<key>`），快照里只留引用。
+
+### 13.2 store API（`SD.store.*`）
+
+| 方法 | 返回 | 说明 |
+|---|---|---|
+| `save()` | `boolean` 或 `Promise<boolean>` | 未启用外置仓库时同步返回是否写盘成功；启用外置时**串行排队**外置 + 写盘，返回 Promise，写完才知结果；写失败每轮只提示一次，成功一次即复位 |
+| `flush()` | `Promise<{ok, error, rev, at}>` | 等队列里的写全部落完，返回最终落盘状态副本 |
+| `lastSave()` | `{ok, error, rev, at}` | 最近一次落盘结果；尚未写过时 `ok` 为 `null` |
+| `rev()` | `number` | 当前内存快照的 `rev` |
+| `checkExternal()` | `boolean` | 主动对比 localStorage 的 `rev`，更大则整份接管（启用外置时先水合） |
+| `onExternalChange(fn)` | `function` 取消函数 | 注册「其他标签页写入并被本页接管」的回调；`app.js` 用它 toast + `reload()` |
+| `importJSON(text)` | `{ok, msg}` | 校验编号并整包替换 13 类数据；内部调 `save()`（启用外置时落盘是异步的） |
+
+**多标签策略**：`storage` 事件 + 切回页面 `visibilitychange → checkExternal()` 双通道；
+发现本地 `rev` 更大就整份接管（旧标签页内存被替换为最新快照并触发回调），写入方发现本地 `rev` 更高时
+仍以较大值 +1 落盘并弹「检测到其他标签页有更新的改动」一次。**不做字段级合并**。
+
+### 13.3 操作人唯一来源
+
+`SD.CONFIG.operatorName`（`assets/js/config.js`，当前「王安全」）。隐患流转 `flow[].by`、
+作业票 `approvedBy`、作废记录、报表 `REPORTER` 全部读它；扩展脚本不得再散写姓名。
+
+### 13.4 界面筛选状态（`state.filters`，仅内存、不落盘）
+
+`app.js → defaultFilters()` 是唯一默认表，共 **15 个键**（14 个命名空间 + `todoKind`）：
+`todoKind`、`hazard`、`insp`、`training`、`specPermit`、`specPersonnel`、`devicePersonnel`、`notice`、
+`todo`、`cert`、`violation`、`shift`、`keyWorks`、`dashboard`、`report`。
+首次启动与导入备份后都按它整体重建（导入前只重建 4 类，v1.5.0 修复）。
+
+### 13.5 渲染异常兜底
+
+`renderView()` 捕获路由查找 / `view.sub()` / `view.render()` 的异常，只把 `#view` 渲染为错误态
+（标题「页面渲染失败（页面名）」、原因、重试、导出诊断信息），导航与顶栏继续可用。
+`renderDiag()` 只收集 `route / message / stack / role / userAgent / storageRev / dataCounts`，**不含台账正文与照片**。
+错误态按钮由 `SD.comp.state.build('error', ...)` 渲染。

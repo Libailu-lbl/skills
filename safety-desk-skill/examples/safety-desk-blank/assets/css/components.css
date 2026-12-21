@@ -1418,3 +1418,69 @@ table.usg .usg-when{ width:112px; color:var(--text-3); white-space:nowrap; }
   .da-bar .btn{ min-height:40px; }
   .da-thumb{ margin-left:0; }
 }
+
+/* =========================================================
+   ★ 2026-12-21 第四批 #12：静态内联 style 收口 + 布局工具类
+   ---------------------------------------------------------
+   约定：JS 里只保留「运行时才算得出的值」（百分比宽度、部门颜色、
+   弹窗宽度等）拼进 style="..."；固定间距 / 静态尺寸 / 对齐一律用
+   这里的类，改样式不用再全局搜 JS 字符串，也不会出现内联样式与
+   类名互相压特异性（当年 .card.tight 压过 .note-card 那类坑）。
+   components.css 仍是单文件：交付包按 67 个文件登记，拆分会改
+   迁移包与文档里的数字，所以只在文件内按节整理。
+   ========================================================= */
+
+/* ---- 间距工具（p 默认 margin:0，所以只补顶/底边距） ---- */
+.u-m0{ margin:0 !important; }
+.mt-2{ margin-top:2px; }
+.mt-3{ margin-top:3px; }
+.mt-4{ margin-top:4px; }
+.mt-6{ margin-top:6px; }
+.mt-8{ margin-top:8px; }
+.mt-12{ margin-top:12px; }
+.mb-2{ margin-bottom:2px; }
+.mb-4{ margin-bottom:4px; }
+.mb-6{ margin-bottom:6px; }
+.mb-8{ margin-bottom:8px; }
+.mb-12{ margin-bottom:12px; }
+.ml-8{ margin-left:8px; }
+
+/* ---- 宽度工具（筛选条里的搜索框 / 日期框 / 下拉） ---- */
+.w-110{ width:110px; }
+.w-150{ width:150px; }
+.w-190{ width:190px; }
+.w-200{ width:200px; }
+.w-210{ width:210px; }
+.w-230{ width:230px; }
+.w-auto{ width:auto; }
+
+/* ---- 表格列对齐（table.js 按 align 取类，不再写内联 style） ---- */
+.ta-l{ text-align:left; }
+.ta-c{ text-align:center; }
+.ta-r{ text-align:right; }
+
+/* ---- 通用小件 ---- */
+.self-center{ align-self:center; }
+.inline-flex-center{ display:inline-flex; align-items:center; gap:6px; }
+.row-actions{ display:flex; align-items:center; gap:8px; margin-top:12px; flex-wrap:wrap; }
+.form-sep{ border:0; border-top:1px solid var(--line,#e3e7ee); margin:10px 0 6px; }
+.dlg-msg{ font-size:13.5px; color:var(--text-2); line-height:1.6; }
+.field-inline{ flex-direction:row; align-items:center; gap:8px; }
+.field-inline .lbl{ margin:0; }
+.rep-note{ margin:2px 2px 12px; }
+.insp-sum{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 10px; }
+.insp-sum .spacer{ flex:1 1 auto; }
+.input.input-readonly{ background:var(--surface-2); }
+.todo-check.is-off{ border-style:dashed; cursor:default; }
+.todo-check.is-off:hover{ border-color:var(--line); color:var(--muted); }
+
+/* ---- 组件内的定点修正 ---- */
+.spinner.spinner-on-primary{ border-color:#fff; border-top-color:rgba(255,255,255,.35); }
+.rpt-kv .kv.kv-wide{ grid-column:1 / -1; }
+.pp-grid.pp-one{ grid-template-columns:1fr; }
+.stat-bar.stat-bar-sm{ margin-top:5px; height:4px; }
+.kw-dot.c-brand{ background:var(--brand); }
+.kw-dot.c-info{ background:var(--info); }
+.kw-dot.c-danger{ background:var(--danger); }
+.kw-dot.c-ok{ background:var(--ok); }
+.sev-cell{ display:inline-flex; align-items:center; gap:6px; }

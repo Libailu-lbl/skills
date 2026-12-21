@@ -249,6 +249,10 @@ function ok(name, cond, extra) {
   SD.store.save();
   await SD.app.reload();
   await go('inspection');
+  /* ★ 2026-12-21：默认档位是「本周」，本月 10 日不一定落在本周（跨周就会列表为空）；
+     先切到「全部」再验列表文案，避免随当天日期漂移 */
+  const allChip6 = Array.from(view().querySelectorAll('.chip')).find(x => x.textContent.trim() === '全部');
+  if (allChip6) { allChip6.dispatchEvent(new win.MouseEvent('click', { bubbles: true })); await wait(400); }
   const areaCell = view().querySelector('.js-insp-area');
   ok('区域列 title 写「隐患照片」',
     !!areaCell && /点击查看隐患照片/.test(areaCell.getAttribute('title')),

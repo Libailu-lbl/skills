@@ -10,7 +10,7 @@ SD.views = SD.views || {};
 
 SD.views.reportCommon = (function () {
   var U = SD.utils;
-  var REPORTER = '王安全';
+  var REPORTER = SD.CONFIG.operatorName;
   var DEPT = '安环部';
 
   function periodLabel(kind, agg) {
@@ -100,9 +100,9 @@ SD.views.reportCommon = (function () {
     var agg = isWeekly ? SD.report.weekly(ctx.state.data, date) : SD.report.daily(ctx.state.data, date);
 
     /* ---------- 顶部：周期选择 + 导出 ---------- */
-    var bar = U.h('<div class="filters"><label class="field" style="flex-direction:row;align-items:center;gap:8px">' +
-      '<span class="lbl" style="margin:0">' + (isWeekly ? '周内任选一天' : '日期') + '</span>' +
-      '<input type="date" class="input" id="rptDate" value="' + U.esc(date) + '"></label>' +
+    var bar = U.h('<div class="filters"><label class="field field-inline">' +
+      '<span class="lbl">' + (isWeekly ? '周内任选一天' : '日期') + '</span>' +
+      '<input type="date" class="input" id="rptDate" data-keep-focus="reportDate" aria-label="报表日期" value="' + U.esc(date) + '"></label>' +
       '<span class="rpt-period" id="rptPeriod">' + U.esc(periodLabel(kind, agg)) + '</span>' +
       '<div class="spacer"></div>' +
       '<button class="btn primary" id="rptExport" data-export="1">' + SD.icons.get('download', 15) + '生成' + (isWeekly ? '周报' : '日报') + ' Excel</button></div>');
@@ -117,7 +117,7 @@ SD.views.reportCommon = (function () {
     }
 
     // 说明
-    host.appendChild(U.h('<p class="t-3 t-sm" style="margin:2px 2px 12px">数据来自本工作台当前记录，' +
+    host.appendChild(U.h('<p class="t-3 t-sm rep-note">数据来自本工作台当前记录，' +
       '按「' + (isWeekly ? '周一至周日' : '当日') + '」自动汇总；导出为 .xlsx 文件，可用 Excel / WPS 打开打印。</p>'));
 
     /* ---------- 指标卡 ---------- */

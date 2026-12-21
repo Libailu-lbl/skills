@@ -116,11 +116,11 @@ SD.views.todo = (function () {
       cg.appendChild(chip);
     });
     var spacer = bar.querySelector('.spacer');
-    var q = U.h('<input class="input" placeholder="搜标题 / 编号 / 部门 / 责任人" style="width:200px" data-keep-focus="todo">');
+    var q = U.h('<input class="input w-200" placeholder="搜标题 / 编号 / 部门 / 责任人" data-keep-focus="todo" aria-label="搜索待办">');
     q.value = f.q || '';
     q.addEventListener('input', U.debounce(function () { f.q = q.value; redraw(); }, 250));
     spacer.appendChild(q);
-    var sortSel = U.h('<select class="ctl-select" style="width:auto"></select>');
+    var sortSel = U.h('<select class="ctl-select w-auto" data-keep-focus="todoSort" aria-label="排序方式"></select>');
     sortSel.innerHTML = SORTS.map(function (o) {
       return '<option value="' + o.v + '"' + (sort.key === o.v ? ' selected' : '') + '>' + U.esc(o.n) + '</option>';
     }).join('');

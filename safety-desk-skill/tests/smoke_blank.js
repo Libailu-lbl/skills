@@ -225,10 +225,11 @@ function ok(name, cond, extra) {
   await go('hazard');
   ok('隐患表格渲染出该行', view().textContent.indexOf('冒烟-消防通道堆放物料') >= 0);
   await go('dashboard');
-  ok('看板部门趋势现算出部门', SD.app.state.summary.deptTrend.depts.length === 1 &&
-    SD.app.state.summary.deptTrend.depts[0].dept === '生产一部' &&
-    SD.app.state.summary.deptTrend.depts[0].total === 1,
-    JSON.stringify(SD.app.state.summary.deptTrend.depts));
+  ok('看板部门趋势改走巡检照片口径，summary 不再重算台账 deptTrend',
+    SD.app.state.summary.deptTrend === undefined &&
+    !!(SD.app.state.summary.inspectionPhotos && SD.app.state.summary.inspectionPhotos.trend) &&
+    view().textContent.indexOf('各部门隐患趋势') >= 0,
+    'deptTrend=' + SD.app.state.summary.deptTrend);
   await go('overview');
   hz = SD.app.state.data.hazards[0];
   await SD.api.advanceHazard(hz.id, 'fixing', { note: '开始整改' });

@@ -40,9 +40,11 @@ SD.comp.table = (function () {
       var sk = c.sortKey || c.key;                 // 复合列按 sortKey 排序
       var isSorted = sort && sort.key === sk;
       var arrow = isSorted ? (sort.dir === 'asc' ? '▲' : '▼') : '';
+      /* 对齐走 CSS 类（ta-l / ta-c / ta-r），不再写内联 style（★ 第四批 #12） */
+      var thCls = (c.sortable ? 'sortable ' : '') +
+        ((c.align === 'right' || c.align === 'center' || c.align === 'left') ? 'ta-' + c.align.charAt(0) : '');
       var th = U.h(
-        '<th' + (c.sortable ? ' class="sortable"' : '') +
-        (c.align ? ' style="text-align:' + c.align + '"' : '') + '>' +
+        '<th' + (thCls ? ' class="' + thCls.trim() + '"' : '') + '>' +
         U.esc(c.title || '') +
         (c.sortable ? '<span class="arrow' + (isSorted ? ' on' : '') + '">' + arrow + '</span>' : '') +
         '</th>'
@@ -66,7 +68,9 @@ SD.comp.table = (function () {
         var html = '';
         if (typeof c.render === 'function') html = c.render(row);
         else if (c.key) html = U.esc(row[c.key] == null ? '—' : row[c.key]);
-        var td = U.h('<td' + (c.align ? ' style="text-align:' + c.align + '"' : '') + '>' + html + '</td>');
+        var tdCls = (c.align === 'right' || c.align === 'center' || c.align === 'left')
+          ? ' class="ta-' + c.align.charAt(0) + '"' : '';
+        var td = U.h('<td' + tdCls + '>' + html + '</td>');
         tr.appendChild(td);
       });
       if (typeof o.onRowClick === 'function') {

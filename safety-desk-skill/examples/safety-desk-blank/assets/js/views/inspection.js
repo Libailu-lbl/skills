@@ -38,7 +38,7 @@ SD.views.inspection = (function () {
     { name: 'type', label: '巡检类型', type: 'select', required: true, options: function () { return SD.dict.DICT.inspectType; }, def: '日常巡检' },
     { name: 'area', label: '巡检区域', type: 'text', required: true, placeholder: '例：A 区装配线' },
     { name: 'dept', label: '责任部门', type: 'text', placeholder: '例：生产一部' },
-    { name: 'executor', label: '执行人', type: 'text', required: true, placeholder: '例：王安全' },
+    { name: 'executor', label: '执行人', type: 'text', required: true, placeholder: '例：' + SD.CONFIG.operatorName },
     { name: 'scheduledDate', label: '计划日期', type: 'date', required: true, def: function () { return SD.utils.today(); } },
     /* 状态：编辑表单内直接可选（2026-10-24 起从行内操作挪进表单），
        完成时若没有执行记录会自动补一条默认记录（现场情况可随后补填） */
@@ -474,7 +474,7 @@ SD.views.inspection = (function () {
     }).join('');
 
     var body =
-      '<p class="t-2 t-sm" style="margin-bottom:12px">' + U.esc(t.planName) + ' · ' + U.esc(t.area) +
+      '<p class="t-2 t-sm mb-12">' + U.esc(t.planName) + ' · ' + U.esc(t.area) +
       ' · 计划 ' + U.esc(t.scheduledDate) + '</p>' +
       '<div class="grid-form">' +
         '<label class="field full"><span>现场情况 / 发现</span>' +
@@ -516,7 +516,7 @@ SD.views.inspection = (function () {
   /* ---------------- 改期 ---------------- */
   function openReschedule(ctx, t) {
     var body =
-      '<p class="t-2 t-sm" style="margin-bottom:12px">' + U.esc(t.planName) + ' · 原计划 ' + U.esc(t.scheduledDate) + '</p>' +
+      '<p class="t-2 t-sm mb-12">' + U.esc(t.planName) + ' · 原计划 ' + U.esc(t.scheduledDate) + '</p>' +
       '<div class="grid-form">' +
         '<label class="field"><span class="req">改期到</span><input class="input" type="date" id="i_to" value="' +
           U.shift(t.scheduledDate, 7) + '"></label>' +
@@ -749,7 +749,7 @@ SD.views.inspection = (function () {
     };
     var stYear = st.year || String(s.today || '').slice(0, 4);
     var sumBar = U.h(
-      '<div class="t-3 t-sm js-insp-sum" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px">' +
+      '<div class="t-3 t-sm js-insp-sum insp-sum">' +
         '<span>' + U.esc(stYear) + ' 年度记录（按计划日期归年，跨年不计入）<b class="t-2">' + st.records + '</b> 项 · ' +
         '发现隐患 <b class="t-2">' + st.hazardCount + '</b> 条 · ' +
         '未整改 ' + st.fix.none + ' · 整改中 ' + st.fix.doing + ' · 已整改 ' + st.fix.done +
@@ -757,7 +757,7 @@ SD.views.inspection = (function () {
         (st.recordsAll && st.recordsAll !== st.records
           ? '　<span class="t-3">全部年份共 ' + st.recordsAll + ' 项</span>' : '') +
         '</span>' +
-        '<span style="flex:1 1 auto"></span>' +
+        '<span class="spacer"></span>' +
         '<button class="btn sm ghost js-go-dash" type="button" title="看板里的「安全巡检」段与本条同源同值">去数据看板</button>' +
       '</div>'
     );
@@ -796,12 +796,12 @@ SD.views.inspection = (function () {
     spacer.appendChild(U.h('<span class="t-3 t-sm">本周起算：周一</span>'));
 
     // 搜索（名称 / 编号 / 区域 / 执行人 / 类型）
-    var q = U.h('<input class="input" placeholder="搜名称 / 编号 / 区域 / 执行人" style="width:200px" data-keep-focus="insp">');
+    var q = U.h('<input class="input w-200" placeholder="搜名称 / 编号 / 区域 / 执行人" data-keep-focus="insp" aria-label="搜索巡检">');
     q.value = f.q || '';
     q.addEventListener('input', U.debounce(function () { f.q = q.value; redraw(); }, 250));
     bar.appendChild(q);
 
-    var addBtn = U.h('<button class="btn primary">' + SD.icons.get('plus', 15) + '新增巡检</button>');
+    var addBtn = U.h('<button class="btn primary" data-write>' + SD.icons.get('plus', 15) + '新增巡检</button>');
     addBtn.addEventListener('click', function () { openForm(ctx, null); });
     bar.appendChild(addBtn);
 
@@ -927,13 +927,13 @@ SD.views.inspection = (function () {
 
       var items = [];
       if (t.status === 'planned' || t.status === 'rescheduled') {
-        items.push({ act: 'done', text: '标记完成', primary: true });
-        items.push({ act: 'resch', text: '改期' });
+        items.push({ act: 'done', text: '标记完成', primary: true, write: true });
+        items.push({ act: 'resch', text: '改期', write: true });
       } else if (t.status === 'done') {
         items.push({ act: 'rec', text: '执行记录' });
       }
-      items.push({ act: 'edit', text: '编辑' });
-      items.push({ act: 'del', text: '删除', danger: true });
+      items.push({ act: 'edit', text: '编辑', write: true });
+      items.push({ act: 'del', text: '删除', danger: true, write: true });
 
       SD.comp.dropdown.open({
         anchor: el,

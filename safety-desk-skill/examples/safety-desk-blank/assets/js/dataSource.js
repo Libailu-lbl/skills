@@ -24,7 +24,31 @@ SD.api = (function () {
     catch (e) { return Promise.reject(e); }
   }
 
-  /* ---------------- real 实现：统一请求（接后端时才走） ---------------- */
+  /* ---------------- real 实现：统一请求（接后端时才走） ----------------
+     ★ 2026-12-21 第四批 #8：错误统一归一
+       过去 real 分支的失败形态五花八门：fetch 断网抛 TypeError、超时抛 AbortError、
+       HTTP 非 2xx 抛「接口返回 500」、响应是 HTML 时 r.json() 抛 SyntaxError（文案还是英文
+       JSON 解析报错）、业务 code!=0 又是另一种。调用方只读 e.message，于是弹窗里会蹦出
+       「Unexpected token < in JSON at position 0」这种没人看得懂的话。
+       现在所有失败都过 fail()，产出一致的 Error：
+         e.kind    network | timeout | http | parse | biz
+         e.message 可直接给用户看的简体中文
+         e.status   HTTP 状态码（http / biz 时有）
+         e.code     业务码（biz 时有）
+         e.path     接口路径（排障用）
+         （AbortController 中止统一按 timeout 归类：本层只有超时定时器会主动 abort。）
+     成功分支同时容忍：204/205 无内容、200 空体、裸数组/对象、{code,data,message} 信封。 */
+  function fail(kind, message, extra) {
+    var e = new Error(message);
+    e.name = kind === 'timeout' ? 'TimeoutError' : 'ApiError';
+    e.kind = kind;
+    if (extra) {
+      Object.keys(extra).forEach(function (k) { if (extra[k] != null) e[k] = extra[k]; });
+    }
+    return e;
+  }
+
+  /** 发一次真实接口请求并归一结果/错误（见上方 fail 约定）；成功返回解包后的 data */
   function request(path, opts) {
     opts = opts || {};
     var url = C.baseURL.replace(/\/$/, '') + path;
@@ -33,8 +57,11 @@ SD.api = (function () {
     if (token) headers['Authorization'] = 'Bearer ' + token;
 
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = null;
-    if (ctrl) timer = setTimeout(function () { ctrl.abort(); }, C.timeout);
+    var timer = null, timedOut = false;
+    if (ctrl) {
+      timer = setTimeout(function () { timedOut = true; ctrl.abort(); }, C.timeout);
+    }
+    function done() { if (timer) { clearTimeout(timer); timer = null; } }
 
     return fetch(url, {
       method: opts.method || 'GET',
@@ -42,24 +69,51 @@ SD.api = (function () {
       body: opts.body ? JSON.stringify(opts.body) : undefined,
       signal: ctrl ? ctrl.signal : undefined
     }).then(function (r) {
-      if (!r.ok) throw new Error('接口返回 ' + r.status);
-      return r.json();
-    }).then(function (json) {
-      // 约定后端统一包 {code, data, message}；裸数组/对象也兼容
-      if (json && json.code != null && json.code !== 0 && json.code !== 200) {
-        throw new Error(json.message || ('接口错误 ' + json.code));
-      }
-      return (json && json.data !== undefined) ? json.data : json;
-    }).then(function (d) { if (timer) clearTimeout(timer); return d; },
-            function (e) { if (timer) clearTimeout(timer); throw e; });
+      // 204 / 205：无内容，正常成功（DELETE 常见）
+      if (r.status === 204 || r.status === 205) return null;
+      return r.text().then(function (text) {
+        var json = null, parsed = false;
+        if (text) { try { json = JSON.parse(text); parsed = true; } catch (e) { /* 非 JSON */ } }
+        if (!r.ok) {
+          var bizMsg = (parsed && json && (json.message || json.msg)) || '';
+          var snippet = (!parsed && text) ? text.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+          throw fail('http', '接口返回 ' + r.status + (bizMsg ? '：' + bizMsg : (snippet ? '：' + snippet : '')),
+            { status: r.status, path: path });
+        }
+        if (parsed) {
+          // 约定后端统一包 {code, data, message}；裸数组/对象也兼容
+          if (json && json.code != null && json.code !== 0 && json.code !== 200) {
+            throw fail('biz', json.message || json.msg || ('接口错误 ' + json.code),
+              { status: r.status, code: json.code, path: path });
+          }
+          return (json && json.data !== undefined) ? json.data : json;
+        }
+        if (!text || !text.trim()) return null;      // 200 空体：按成功处理
+        throw fail('parse', '接口返回非 JSON 内容（HTTP ' + r.status + '）', { status: r.status, path: path });
+      });
+    }).then(function (d) { done(); return d; },
+            function (e) {
+              done();
+              if (e && e.kind) throw e;               // 已在上面归一（http / biz / parse）
+              var name = e && e.name;
+              if (timedOut || name === 'AbortError' || name === 'TimeoutError') {
+                throw fail('timeout', '接口请求超时（' + C.timeout + 'ms）：' + path, { path: path });
+              }
+              throw fail('network', '网络连接失败：' + (e && e.message ? e.message : '请检查网络或后端地址'),
+                { path: path, cause: e });
+            });
   }
 
+  /** 当前是否走真实接口（CONFIG.source === 'real'） */
   var isReal = function () { return String(C.source) === 'real'; };
 
-  /* ---------------- 取数：整份快照 ---------------- */
+  /* ---------------- 取数：整份快照 ----------------
+     ★ 2026-12-21 第三批 #6：local 直接返回 store 数据引用，不再整包 U.clone（含照片
+       dataURL 的整份深复制——100 张图约 41MB，单次 clone 实测 300ms+，每次刷新/重载都卡）。
+       约定：读方（视图 / metrics）只读不改；写一律走本层语义函数（它们改的就是这份）。 */
   function fetchAll() {
     if (isReal()) return request('/workbench/overview');
-    return local(function () { return U.clone(SD.store.data()); });
+    return local(function () { return SD.store.data(); });
   }
 
   /* ---------------- 通用 CRUD 工厂 ----------------
@@ -167,7 +221,7 @@ SD.api = (function () {
         closedAt: null,
         flow: [{
           at: U.today() + ' ' + new Date().toTimeString().slice(0, 5),
-          by: '王安全', from: '—', to: '待整改',
+          by: C.operatorName, from: '—', to: SD.metrics.hazardStatusName('pending'),
           note: payload.note || '新建登记'
         }]
       });
@@ -225,8 +279,7 @@ SD.api = (function () {
       var hit = (d.hazards || []).filter(function (h) { return h.id === id; })[0];
       if (!hit) throw new Error('隐患不存在：' + id);
 
-      var NAME = { pending: '待整改', fixing: '整改中', verifying: '待验收', closed: '已闭环', delayed: '已延期' };
-      var from = NAME[hit.status] || hit.status;
+      var from = SD.metrics.hazardStatusName(hit.status);   // ★ 第三批 #9：状态名统一取 metrics
 
       // 延期：原始期限 originalDueDate 永不改写，只推当前期限 dueDate，并累计延期次数
       if (to === 'delayed') {
@@ -241,8 +294,8 @@ SD.api = (function () {
       hit.flow = hit.flow || [];
       hit.flow.push({
         at: U.today() + ' ' + new Date().toTimeString().slice(0, 5),
-        by: extra.by || '王安全',
-        from: from, to: NAME[to] || to,
+        by: extra.by || C.operatorName,
+        from: from, to: SD.metrics.hazardStatusName(to),
         note: extra.note || ''
       });
 
@@ -350,14 +403,13 @@ SD.api = (function () {
       var d = SD.store.data();
       var hit = (d.hazards || []).filter(function (h) { return h.id === id; })[0];
       if (!hit) throw new Error('隐患不存在：' + id);
-      var NAME = { pending: '待整改', fixing: '整改中', verifying: '待验收', closed: '已闭环', delayed: '已延期', void: '已作废' };
-      var from = NAME[hit.status] || hit.status;
+      var from = SD.metrics.hazardStatusName(hit.status);
       hit.status = 'void';
       hit.voidReason = reason || '';
       hit.flow = hit.flow || [];
       hit.flow.push({
         at: U.today() + ' ' + new Date().toTimeString().slice(0, 5),
-        by: by || '王安全', from: from, to: '已作废', note: reason || ''
+        by: by || C.operatorName, from: from, to: SD.metrics.hazardStatusName('void'), note: reason || ''
       });
       SD.store.setData(d);
       return U.clone(hit);
@@ -394,6 +446,9 @@ SD.api = (function () {
     source: function () { return C.source; },
     isReal: isReal,
     fetchAll: fetchAll,
+    /* 统一请求体（real 分支的底层）：错误已归一（kind/status/code/path），
+       契约自检 smoke_contract 直接按它验证 */
+    request: request,
 
     // 隐患
     listHazards: listHazards,

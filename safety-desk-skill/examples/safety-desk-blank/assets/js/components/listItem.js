@@ -67,10 +67,10 @@ SD.comp.listItem = (function () {
       '<div class="todo-item ' + (item.severity || 'general') + (isOverdue ? ' overdue' : '') + '">' +
         (opts.showDone !== false
           ? (canAct
-              ? '<button class="todo-check" title="' + U.esc(actTitle) + '" aria-label="' + U.esc(actTitle) + '">' + SD.icons.get('check', 15) + '</button>'
-              : '<button class="todo-check is-locked" title="' + U.esc(lockTitle) + '" aria-label="' + U.esc(lockTitle) + '"' +
+              ? '<button class="todo-check" data-write title="' + U.esc(actTitle) + '" aria-label="' + U.esc(actTitle) + '">' + SD.icons.get('check', 15) + '</button>'
+              : '<button class="todo-check is-locked" data-write title="' + U.esc(lockTitle) + '" aria-label="' + U.esc(lockTitle) + '"' +
                 ' aria-disabled="true" disabled>' + SD.icons.get('lock', 13) + '</button>')
-          : '<span class="todo-check" style="border-style:dashed;cursor:default"></span>') +
+          : '<span class="todo-check is-off"></span>') +
         '<div class="body">' +
           '<div class="title">' + U.esc(item.title) + '</div>' +
           '<div class="meta">' + meta + '</div>' +
@@ -127,8 +127,8 @@ SD.comp.listItem = (function () {
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
         var items = [];
-        if (opts.onEdit) items.push({ act: 'edit', text: '编辑' });
-        if (opts.onDelete) items.push({ act: 'del', text: '删除', danger: true });
+        if (opts.onEdit) items.push({ act: 'edit', text: '编辑', write: true });
+        if (opts.onDelete) items.push({ act: 'del', text: '删除', danger: true, write: true });
         SD.comp.dropdown.open({
           anchor: btn,
           items: items,

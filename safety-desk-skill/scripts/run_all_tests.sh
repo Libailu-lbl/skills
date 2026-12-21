@@ -65,7 +65,7 @@ echo "== 空白版（单机空白） http://127.0.0.1:$P_BLANK =="
 OUT=$(run_sets "http://127.0.0.1:$P_BLANK/index.html" \
   smoke_blank smoke_nav smoke_keyworks smoke_inspection_photos smoke_permitcode smoke_device smoke_excelio smoke_shift \
   smoke_shift_import smoke_shift_month smoke_security smoke_photo smoke_ocr smoke_vault \
-  smoke_monthview smoke_yearview smoke_violation smoke_export_gate smoke_notice_docs)
+  smoke_monthview smoke_yearview smoke_violation smoke_export_gate smoke_notice_docs smoke_operator smoke_store_safety smoke_batch2 smoke_batch3 smoke_contract smoke_batch4 smoke_real_browser_idb)
 echo "$OUT" | sed '$d'
 BAD=$(printf '%s' "$OUT" | tail -1)
 

@@ -2,6 +2,47 @@
 
 本项目按「工作台版本」记录；日期为实际开发日期。
 
+## v1.5.0 — 全面体检后的四批整改（2026-12-21）
+
+按 2026-12-21 全面体检的 13 项问题分四批完成，合并为 **v1.5.0**。不动业务口径，
+改数据安全、署名唯一来源、异常兜底、性能与工程化；交付目录仍为 **67 个文件**。
+
+| 批 | 编号 | 内容 |
+|---|---|---|
+| 一 | #1 | 存储安全：快照带单调 `rev`；`save()` 返回真实结果（未外置 boolean / 外置 Promise）；`flush()` / `lastSave()` / `rev()`；失败提示每轮一次、成功复位；`storage` 事件 + `checkExternal()` 多标签接管与 `onExternalChange` 回调 |
+| 一 | #2 | 操作人姓名统一到 `CONFIG.operatorName`（`config.js` 一处，当前「李佰陆」）；清除 9 处硬编码与错字「李伯陆」 |
+| 二 | #3 | 渲染兜底：`renderView` 捕获路由 / `sub` / `render` 异常 → 错误态（重试 + 导出诊断信息），导航保持可用 |
+| 二 | #4 | 导入备份后按 `defaultFilters()` 重建全部 15 个筛选键（不再丢看板 / 公告 / 培训 / 作业票 / 交接班 / 违章 / 看板筛选） |
+| 二 | #5 | 写守卫只认显式 `[data-write]`：视图按钮、下拉写项（`item.write`）、有 `onOk` 非只读弹窗确定键；无权限页切换安全员改走六位密码弹窗 |
+| 三 | #6 | 去掉整包 `U.clone`：`fetchAll()` 直接返回 store 数据引用；待办推进改「先接口、成功后 reload」 |
+| 三 | #7 | `summarize()` 砍 4 个零消费字段，`inspectionStats` 去掉 `fixTasks`；新增 `inspectionBundle()`；看板月档单次计算 |
+| 三 | #9 | 月份工具 / 月份条收口到 `yearBar.js`（`SD.comp.monthNav`）；隐患状态名与作业票流转表收口到 `metrics.js` |
+| 四 | #8 | `request()` real 分支错误归一（`kind=network/timeout/http/parse/biz`、`status/code/path`、中文 `message`）；204/空体 → `null` |
+| 四 | #10 | 新增真浏览器 IndexedDB / 多标签自检（无头 Chrome/Edge + CDP，零依赖）；补齐导入重置、写守卫、姓名一致性断言 |
+| 四 | #11 | 新增零依赖 `lint.js`（语法 / 清单 / 加载顺序 / 路由闭环 / 无 console.log / 姓名唯一 / 无静态内联 style / JSDoc / 唯一来源）；核心模块补齐函数注释 |
+| 四 | #12 | 内联 `style=` 收口为工具类与语义类（81 → 仅剩运行时拼接），追加在 `components.css` 末尾（文件不拆） |
+| 四 | #13 | 焦点保持扩展到多控件与选区兜底；弹窗焦点环 / 嵌套只关最上层 / 关闭归还焦点；下拉键盘导航与 ARIA；toast `role=status` |
+| — | 测试 | 修复两处随日期漂移的旧失败（`smoke_inspection_photos` 区域列改「全部」档；`smoke_excelio` 证书日期改相对今天生成） |
+
+**行为契约变化**：
+- `store.save()` 启用外置仓库时返回 `Promise<boolean>`，需要落盘结果的调用方请 `await save()` 或 `await flush()`。
+- `state.data` 与 store 数据同引用：视图层只读，写一律走 `SD.api.*`。
+- `summary` 不再有 `deptRates / deptTrend / typeDist / trend`；`inspectionStats` 不再有 `fixTasks`。
+- 新增写按钮必须显式标 `data-write`（否则受限模式拦不住）；无权限页切换安全员需六位密码。
+
+**自检**：26 套 **1825 项**全绿（原 19 套 1574 项 + `smoke_operator` 12 + `smoke_store_safety` 45 +
+`smoke_batch2` 43 + `smoke_batch3` 48 + `smoke_contract` 33 + `smoke_batch4` 48 + `smoke_real_browser_idb` 22）；
+`lint.js` 20 项全过；工作区与技能示例版一致。
+
+**文档 / 发布物**：`safety-desk-blank/README.md` 增「二·三十五」章与 v1.5.0 契约变化、
+`data/schema.md` 增「13. 本机快照与写入约定」、修掉「改姓名去 reportCommon.js」旧指引；
+迁移 README / 迁移方案 docx / 先读我 / 整包 zip 同步为 v1.5.0 与实测字节数（67 文件）。
+
+**已知待办（下一轮）**：390 违章页筛选条横向溢出 15px；导入 `importJSON()` 成功提示早于异步落盘；
+「缝制中心隐患趋势」标题与全厂口径对应待确认；月份条边界按钮缺禁用态；「清空统计」未标 `data-write`。
+
+---
+
 ## v1.4.1 — 看板与概览卡片标题改名（2026-11-12）
 
 **只改标题文案，数据与口径一律不动**。七处：

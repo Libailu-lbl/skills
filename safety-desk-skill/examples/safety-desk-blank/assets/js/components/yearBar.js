@@ -114,5 +114,128 @@ SD.comp.yearBar = (function () {
     return box;
   }
 
-  return { yearOf: yearOf, yearOfRecord: yearOfRecord, yearsOf: yearsOf, build: build };
+  /* ---------------- 月份工具 + 月份切换条（★ 2026-12-21 第三批 #9 抽出） ----------------
+     原先 shiftLog.js / specPermit.js 各自写了一份 monthOf / fmtMonth / shiftMonth 与
+     `<div class="month-nav">` 按钮组，dashboard.js 又写了第三份月份选择 —— 三处行为
+     迟早分叉。现在统一收在这里（与上面的年份控件同属「时间范围」类组件）：
+       · monthOf(v)               'YYYY-MM' 合法则返回，否则 ''
+       · monthOfRecord(rec, fields, fallback)  按字段顺序归月，全空回退 fallback
+       · fmtMonth(m)              '2026年11月'
+       · shiftMonth(m, delta)     跨年安全的月份加减
+       · buildMonthNav({ value, cur, onChange, months?, tip?, keepFocus?,
+                         prevTitle?, nextTitle?, optionLabel? })
+           · months 传 [{ym, records}] → 渲染「只列有数据月份」的 <select class="js-m-sel">
+             （看板月档）；‹ › 只在有数据的月份之间走（列表倒序：‹ = 更早，› = 更新）
+           · 不传 months → 渲染 <input type="month" class="js-m-input">（交接班 / 作业票）
+           · 当前月 ≠ 本月时追加「回到本月」(.js-m-now)
+         选择器/类名与原先完全一致：.month-nav / .js-m-prev / .js-m-next / .js-m-now。 */
+  var MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
+
+  function monthOf(v) {
+    var m = String(v == null ? '' : v).slice(0, 7);
+    return MONTH_RE.test(m) ? m : '';
+  }
+
+  function monthOfRecord(rec, fields, fallback) {
+    var fs = fields || [];
+    for (var i = 0; i < fs.length; i++) {
+      var m = monthOf(rec && rec[fs[i]]);
+      if (m) return m;
+    }
+    return fallback;
+  }
+
+  function fmtMonth(m) {
+    if (!MONTH_RE.test(String(m || ''))) return '';
+    return m.slice(0, 4) + '年' + Number(m.slice(5, 7)) + '月';
+  }
+
+  function shiftMonth(m, delta) {
+    if (!MONTH_RE.test(String(m || ''))) return '';
+    var y = Number(m.slice(0, 4));
+    var mo = Number(m.slice(5, 7)) + (delta || 0);
+    y += Math.floor((mo - 1) / 12);
+    mo = ((mo - 1) % 12 + 12) % 12 + 1;
+    return y + '-' + (mo < 10 ? '0' : '') + mo;
+  }
+
+  function buildMonthNav(o) {
+    o = o || {};
+    var cur = monthOf(o.cur);
+    var val = monthOf(o.value) || cur;
+    var months = (o.months && o.months.length) ? o.months : null;
+    var box = U.h('<div class="month-nav"></div>');
+
+    var prev = U.h('<button type="button" class="btn sm ghost js-m-prev" title="' +
+      U.esc(o.prevTitle || '上一月') + '" aria-label="上一月">‹</button>');
+    box.appendChild(prev);
+
+    var ctl;
+    if (months) {
+      var opts = months.map(function (m) {
+        var label = typeof o.optionLabel === 'function' ? o.optionLabel(m)
+          : (m.ym.slice(0, 4) + ' 年 ' + Number(m.ym.slice(5, 7)) + ' 月 · ' + m.records + ' 项');
+        return '<option value="' + U.esc(m.ym) + '"' + (m.ym === val ? ' selected' : '') + '>' +
+          U.esc(label) + '</option>';
+      }).join('');
+      ctl = U.h('<select class="ctl-select js-m-sel"' +
+        (o.keepFocus ? ' data-keep-focus="' + U.esc(o.keepFocus) + '"' : '') +
+        ' title="' + U.esc(o.tip || '选择月份') + '">' + opts + '</select>');
+      ctl.addEventListener('change', function () {
+        var v = monthOf(ctl.value);
+        if (v && v !== val && typeof o.onChange === 'function') o.onChange(v);
+      });
+    } else {
+      ctl = U.h('<input type="month" class="input js-m-input" value="' + U.esc(val) + '"' +
+        (o.keepFocus ? ' data-keep-focus="' + U.esc(o.keepFocus) + '"' : '') + ' aria-label="选择月份">');
+      ctl.addEventListener('change', function () {
+        var v = monthOf(ctl.value);
+        if (v && v !== val) { if (typeof o.onChange === 'function') o.onChange(v); }
+        else ctl.value = val;
+      });
+    }
+    box.appendChild(ctl);
+
+    var next = U.h('<button type="button" class="btn sm ghost js-m-next" title="' +
+      U.esc(o.nextTitle || '下一月') + '" aria-label="下一月">›</button>');
+    box.appendChild(next);
+
+    function go(kind) {
+      var target = '';
+      if (months) {
+        var idx = months.map(function (m) { return m.ym; }).indexOf(val);
+        var j = idx + (kind === 'prev' ? 1 : -1);   // 列表倒序（新 → 旧）
+        if (idx >= 0 && j >= 0 && j < months.length) target = months[j].ym;
+      } else {
+        target = shiftMonth(val, kind === 'prev' ? -1 : 1);
+      }
+      if (target && target !== val && typeof o.onChange === 'function') o.onChange(target);
+    }
+    prev.addEventListener('click', function () { go('prev'); });
+    next.addEventListener('click', function () { go('next'); });
+
+    if (val && cur && val !== cur) {
+      var now = U.h('<button type="button" class="btn sm ghost js-m-now">回到本月</button>');
+      now.addEventListener('click', function () {
+        if (typeof o.onChange === 'function') o.onChange(cur);
+      });
+      box.appendChild(now);
+    }
+    return box;
+  }
+
+  return {
+    yearOf: yearOf, yearOfRecord: yearOfRecord, yearsOf: yearsOf, build: build,
+    monthOf: monthOf, monthOfRecord: monthOfRecord, fmtMonth: fmtMonth, shiftMonth: shiftMonth,
+    buildMonthNav: buildMonthNav
+  };
 })();
+
+/* 月份控件对外名（★ 2026-12-21 第三批 #9）：视图统一用 SD.comp.monthNav.build(...) */
+SD.comp.monthNav = {
+  monthOf: SD.comp.yearBar.monthOf,
+  monthOfRecord: SD.comp.yearBar.monthOfRecord,
+  fmtMonth: SD.comp.yearBar.fmtMonth,
+  shiftMonth: SD.comp.yearBar.shiftMonth,
+  build: SD.comp.yearBar.buildMonthNav
+};

@@ -2,7 +2,7 @@
    store.js — 本地持久化层（localStorage）
    职责单一：读写本机快照，不做任何业务计算，不碰 DOM。
    本版本不带示例数据：首次打开即为空白状态，之后所有写操作
-  （登记隐患、推进状态、标记完成…）都落到这里，刷新页面不丢。
+   （登记隐患、推进状态、标记完成…）都落到这里，刷新页面不丢。
    「清空数据」= 丢弃本机改动，恢复到这个空白初始状态。
    ========================================================= */
 window.SD = window.SD || {};
@@ -23,12 +23,13 @@ SD.store = (function () {
     'keyWorks'      // 安全重要工作看板（★ 2026-11-10）
   ];
 
-  /* 内存态：{ data, thresholds, source, dirty } */
+  /* 内存态：{ data, thresholds, source, rev, dirty } */
   var mem = null;
 
   /** 默认内存态（首次打开 / 清空时使用空白数据） */
   function defaults() {
     return {
+      rev: 0,                // 快照版本戳（★ 2026-12-21：多标签同步用，每次落盘 +1）
       version: 1,
       source: 'local',
       thresholds: {
@@ -70,6 +71,7 @@ SD.store = (function () {
     return get().settings;
   }
 
+  /** 只读 localStorage 原始 JSON；不存在或损坏返回 null（不动内存态） */
   function readRaw() {
     try {
       var s = localStorage.getItem(KEY);
@@ -80,26 +82,34 @@ SD.store = (function () {
     }
   }
 
-  /** 初始化：优先读本机快照，读不到就用空白初始状态 */
-  function load() {
-    var raw = readRaw();
+  /** 把读到的原始快照补齐成内存态（旧备份缺字段只补空，不补假数据） */
+  function normalize(raw) {
+    var m;
     if (raw && raw.data && Array.isArray(raw.data.hazards)) {
-      mem = raw;
+      m = raw;
+      m.rev = (typeof m.rev === 'number' && isFinite(m.rev)) ? m.rev : 0;
       // 补齐可能缺失的字段，保证向后兼容（旧备份缺字段时补空，不补假数据）
-      mem.thresholds = Object.assign({}, defaults().thresholds, mem.thresholds || {});
+      m.thresholds = Object.assign({}, defaults().thresholds, m.thresholds || {});
       // 老快照缺哪一类就补空数组（含 2026-10-25 交接班、2026-11-04 考核单）
       DATA_KEYS.forEach(function (k) {
-        if (!Array.isArray(mem.data[k])) mem.data[k] = [];
+        if (!Array.isArray(m.data[k])) m.data[k] = [];
       });
       // 老快照里的培训可能没有 photos 字段，补齐成空数组
-      (mem.data.trainings || []).forEach(function (t) { if (!Array.isArray(t.photos)) t.photos = []; });
-      mem.settings = Object.assign({}, defaults().settings, mem.settings || {});
+      (m.data.trainings || []).forEach(function (t) { if (!Array.isArray(t.photos)) t.photos = []; });
+      m.settings = Object.assign({}, defaults().settings, m.settings || {});
     } else {
-      mem = defaults();
+      m = defaults();
     }
+    return m;
+  }
+
+  /** 初始化：优先读本机快照，读不到就用空白初始状态 */
+  function load() {
+    mem = normalize(readRaw());
     return mem;
   }
 
+  /** 取内存数据（尚未加载过则先 load） */
   function get() { return mem || load(); }
 
   /** 同步配置阈值到 CONFIG（计算层统一从 CONFIG 读） */
@@ -111,17 +121,56 @@ SD.store = (function () {
     SD.CONFIG.source = get().source || 'local';
   }
 
-  /** 落盘（写入失败不影响界面，只提示一次） */
+  /* ---------------- 落盘状态 / 多标签同步（★ 2026-12-21） ----------------
+     以前的问题：
+       · 启用 IndexedDB 外置时 save() 立刻返回 true，真正写 localStorage
+         失败只弹一次 toast，且 quotaWarned 永不复位 → 用户以为存住了；
+       · 多标签各自读写内存里的旧快照，互不知情 → 旧标签保存时静默覆盖新数据。
+     现在：
+       · 每份快照带单调递增 rev；写入前对比本地已有 rev，取较大者 +1；
+       · 监听 storage 事件 + 切回页面的 checkExternal()，发现更新的 rev 就整份接管；
+       · 落盘结果可查（lastSave() / flush()），成功一次即复位失败提示。 */
   var saveQueue = Promise.resolve();   // 串行写，避免连续保存时旧快照覆盖新快照
   var quotaWarned = false;
+  var conflictWarned = false;
+  var saveState = { ok: null, error: null, rev: null, at: null };
+  var externalCbs = [];
+  var adoptChain = Promise.resolve();
 
-  /** 真正落到 localStorage（失败提示一次，不刷屏） */
+  /** 组装落盘快照：rev 放第一字段，readStoredRev() 正则只读头部即可 */
+  function snapshot(m, data, rev, savedAt) {
+    return {
+      rev: rev,
+      version: m.version || 1,
+      source: m.source || 'local',
+      thresholds: m.thresholds,
+      data: data,
+      dirty: !!m.dirty,
+      savedAt: savedAt || m.savedAt || null,
+      settings: m.settings
+    };
+  }
+
+  /** 读本地已有快照的 rev（没有 rev 字段的老快照按 0 算） */
+  function readStoredRev() {
+    try {
+      var s = localStorage.getItem(KEY);
+      if (!s) return 0;
+      var g = /^\{"rev":(\d+)/.exec(s);
+      return g ? Number(g[1]) : 0;
+    } catch (e) { return 0; }
+  }
+
+  /** 真正落到 localStorage（失败提示一次，成功一次后复位，下次失败会再提示） */
   function writeLocal(snap) {
     try {
       localStorage.setItem(KEY, JSON.stringify(snap));
+      quotaWarned = false;
+      saveState = { ok: true, error: null, rev: snap.rev, at: new Date().toISOString() };
       return true;
     } catch (e) {
       console.warn('[store] 本地存储写入失败', e);
+      saveState = { ok: false, error: (e && e.message) || '写入失败', rev: null, at: new Date().toISOString() };
       if (!quotaWarned) {
         quotaWarned = true;
         if (U && U.toast) {
@@ -132,26 +181,127 @@ SD.store = (function () {
     }
   }
 
+  /** 多标签写冲突提示：一次会话只弹一次，写成功后由调用方复位 conflictWarned */
+  function warnConflict() {
+    if (conflictWarned) return;
+    conflictWarned = true;
+    if (U && U.toast) {
+      U.toast('检测到其他标签页有更新的改动，本次保存已以当前页面为准；其他标签页会自动同步', 'err');
+    }
+  }
+
   /**
    * 落盘
    * 照片不再压缩（2026-10-24 起保留原图），大图由 photoVault 外置到 IndexedDB，
    * JSON 里只留 `vault:<key>` 引用 —— localStorage 不会再被几张原图撑爆。
    * 不支持 IndexedDB 时退回整包写 localStorage（数据量小时与以前一致）。
+   *
+   * 返回值（★ 2026-12-21）：
+   *   · 未启用外置仓库：boolean，同步写入是否成功；
+   *   · 启用外置仓库：Promise<boolean>，排队写完才知道结果。
+   *   需要结果再继续的调用方请 await 返回值或调用 flush()。
    */
   function save() {
-    try { get().savedAt = new Date().toISOString(); } catch (e) {}
+    var m = get();
+    var at = new Date().toISOString();
+    m.savedAt = at;
 
-    if (!(SD.photoVault && SD.photoVault.enabled())) return writeLocal(mem);
+    if (!(SD.photoVault && SD.photoVault.enabled())) {
+      var stored = readStoredRev();
+      var conflict = stored > (m.rev || 0);
+      var rev = Math.max(m.rev || 0, stored) + 1;
+      var ok = writeLocal(snapshot(m, m.data, rev, at));
+      if (ok) {
+        m.rev = rev;
+        if (conflict) warnConflict(); else conflictWarned = false;
+      }
+      return ok;
+    }
 
-    var snap = Object.assign({}, mem);
-    saveQueue = saveQueue.then(function () {
-      return SD.photoVault.externalize(snap.data).then(function (slim) {
-        writeLocal(Object.assign({}, snap, { data: slim }));
+    // 捕获本次要落盘的数据对象；不延后到队列执行时再取，避免 reset() 后紧跟 load() 被换掉
+    var owner = m, dataRef = m.data, atCaptured = at;
+    var p = saveQueue.then(function () {
+      var stored2 = readStoredRev();
+      var conflict2 = stored2 > (owner.rev || 0);
+      var rev2 = Math.max(owner.rev || 0, stored2) + 1;
+      return SD.photoVault.externalize(dataRef).then(function (slim) {
+        return slim;
       }, function () {
-        writeLocal(snap);
+        return dataRef;
+      }).then(function (data2) {
+        var ok2 = writeLocal(snapshot(owner, data2, rev2, atCaptured));
+        if (ok2) {
+          owner.rev = rev2;
+          if (conflict2) warnConflict(); else conflictWarned = false;
+        }
+        return ok2;
       });
     });
+    saveQueue = p.then(function () {}, function () {});
+    return p;
+  }
+
+  /** 等队列里的写全部落完，返回最终落盘状态副本（{ok,error,rev,at}） */
+  function flush() {
+    return saveQueue.then(function () { return Object.assign({}, saveState); });
+  }
+
+  /** 最近一次落盘结果（还没写过时 ok 为 null） */
+  function lastSave() { return Object.assign({}, saveState); }
+
+  /** 当前内存快照的 rev */
+  function rev() { return get().rev || 0; }
+
+  /* ---------------- 多标签：别处写了新快照就整份接管 ---------------- */
+  function notifyExternal(revIn) {
+    externalCbs.slice().forEach(function (fn) {
+      try { fn({ rev: revIn }); } catch (e) { console.warn('[store] 外部更新回调异常', e); }
+    });
+  }
+
+  /** 接管其他标签页写入的较新快照（★ 第一批 #1）：含启用外置仓库时的水合与外部更新回调 */
+  function adoptExternal(raw) {
+    var next = normalize(raw);
+    mem = next;
+    syncConfig();
+    var target = next, revIn = target.rev;
+    if (SD.photoVault && SD.photoVault.enabled()) {
+      adoptChain = adoptChain.then(function () {
+        return SD.photoVault.hydrate(target.data).then(function (full) {
+          if (mem === target) target.data = full;
+        }, function () {}).then(function () {
+          if (mem === target) notifyExternal(revIn);
+        });
+      });
+    } else {
+      notifyExternal(revIn);
+    }
     return true;
+  }
+
+  /** 主动检查 localStorage 是否有比内存更新的快照（storage 事件漏了/被节流时兜底） */
+  function checkExternal() {
+    var raw = readRaw();
+    if (!raw || !raw.data) return false;
+    var inRev = (typeof raw.rev === 'number' && isFinite(raw.rev)) ? raw.rev : 0;
+    if (inRev <= (get().rev || 0)) return false;
+    return adoptExternal(raw);
+  }
+
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('storage', function (e) {
+      if (e && e.key === KEY) checkExternal();
+    });
+  }
+
+  /** 注册「其他标签页更新了数据」回调，返回取消函数 */
+  function onExternalChange(fn) {
+    if (typeof fn !== 'function') return function () {};
+    externalCbs.push(fn);
+    return function () {
+      var i = externalCbs.indexOf(fn);
+      if (i >= 0) externalCbs.splice(i, 1);
+    };
   }
 
   /**
@@ -191,8 +341,11 @@ SD.store = (function () {
     return mem;
   }
 
+  /** 写入数据来源标记并落盘（切换数据源时用） */
   function setSource(v) { get().source = v; save(); }
+  /** 读取阈值配置（与 CONFIG.thresholds 同步后的最新值） */
   function getThresholds() { return get().thresholds; }
+  /** 合并写入阈值配置，并同步到 CONFIG 后落盘 */
   function setThresholds(t) {
     get().thresholds = Object.assign({}, get().thresholds, t || {});
     syncConfig(); save();
@@ -273,6 +426,8 @@ SD.store = (function () {
     getThresholds: getThresholds, setThresholds: setThresholds,
     getSettings: getSettings, setSettings: setSettings,
     syncConfig: syncConfig,
+    flush: flush, lastSave: lastSave, rev: rev,
+    checkExternal: checkExternal, onExternalChange: onExternalChange,
     exportJSON: exportJSON, importJSON: importJSON
   };
 })();

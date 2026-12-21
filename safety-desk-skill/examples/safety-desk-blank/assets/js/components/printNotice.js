@@ -385,11 +385,11 @@ SD.comp.printNotice = (function () {
           '<label class="pn-field">验收单位<input class="input js-vd" value="' + U.esc(st.verifyDept) + '"></label>' +
           '<span class="pn-spacer"></span>' +
           '<label class="pn-field"><input type="checkbox" class="js-log" checked>出件后写流转留痕</label>' +
-          '<button class="btn sm ghost js-upload"' + (SD.auth.can('data.write') ? '' : ' disabled aria-disabled="true"') + '>上传现场照片</button>' +
+          '<button class="btn sm ghost js-upload" data-write' + (SD.auth.can('data.write') ? '' : ' disabled aria-disabled="true"') + '>上传现场照片</button>' +
           '<button class="btn sm ghost js-doc" data-export="1">保存为 Word</button>' +
           '<button class="btn sm primary js-print">打印</button>' +
           '<button class="btn sm ghost js-close">关闭</button>' +
-          '<input type="file" accept="image/*" multiple class="js-file" style="display:none">' +
+          '<input type="file" accept="image/*" multiple class="js-file" hidden>' +
           '<span class="pn-tip js-tip">' + tipText() + '</span>' +
         '</div>' +
         '<div class="pn-wrap"><div class="pn-sheet js-sheet"></div></div>' +
@@ -443,7 +443,7 @@ SD.comp.printNotice = (function () {
       logged = true;
       var now = U.today() + ' ' + new Date().toTimeString().slice(0, 5);
       var flow = (h.flow || []).concat([{
-        at: now, by: '王安全', from: '—', to: '—',
+        at: now, by: SD.CONFIG.operatorName, from: '—', to: '—',
         note: '下发《事故隐患整改通知书》（' + (way || '打印') + '）：要求 ' + (h.dept || '—') + ' 于 ' +
               (h.dueDate || '—') + ' 前完成整改，责任人 ' + (h.owner || '—') + '。'
       }]);

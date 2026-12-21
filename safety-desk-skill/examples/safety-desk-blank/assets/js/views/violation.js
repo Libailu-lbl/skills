@@ -59,7 +59,7 @@ SD.views.violation = (function () {
       def: function () { return U.today(); },
       help: '按这一天的月份 / 年份归口，列表的「全年 / 时间范围」筛选就看它' },
     { name: 'applicant', label: '申请人', type: 'text', required: true,
-      placeholder: '例：王安全' },
+      placeholder: '例：' + SD.CONFIG.operatorName },
     { name: 'employee', label: '违章员工', type: 'text', required: true,
       placeholder: '例：王志强' },
     { name: 'empNo', label: '工号', type: 'text', required: true,
@@ -222,9 +222,9 @@ SD.views.violation = (function () {
     }));
 
     var rangeFg = U.h('<div class="fg js-vk-range"><label>时间范围</label></div>');
-    var fromIn = U.h('<input class="input" type="date" style="width:150px" title="起始日期">');
+    var fromIn = U.h('<input class="input w-150" type="date" data-keep-focus="violFrom" title="起始日期" aria-label="起始日期">');
     fromIn.value = f.from;
-    var toIn = U.h('<input class="input" type="date" style="width:150px" title="结束日期">');
+    var toIn = U.h('<input class="input w-150" type="date" data-keep-focus="violTo" title="结束日期" aria-label="结束日期">');
     toIn.value = f.to;
     rangeFg.appendChild(fromIn);
     rangeFg.appendChild(U.h('<span class="t-3">~</span>'));
@@ -268,12 +268,12 @@ SD.views.violation = (function () {
 
     bar.appendChild(U.h('<span class="spacer"></span>'));
 
-    var q = U.h('<input class="input" placeholder="搜编号 / 员工 / 工号 / 部门 / 内容 / 考核情况" style="width:230px" data-keep-focus="violation">');
+    var q = U.h('<input class="input w-230" placeholder="搜编号 / 员工 / 工号 / 部门 / 内容 / 考核情况" data-keep-focus="violation" aria-label="搜索违章考核">');
     q.value = f.q || '';
     q.addEventListener('input', U.debounce(function () { f.q = q.value; redraw(); }, 250));
     bar.appendChild(q);
 
-    var addBtn = U.h('<button class="btn primary">' + SD.icons.get('plus', 15) + '新增考核单</button>');
+    var addBtn = U.h('<button class="btn primary" data-write>' + SD.icons.get('plus', 15) + '新增考核单</button>');
     addBtn.addEventListener('click', function () { openForm(ctx, null); });
     bar.appendChild(addBtn);
 
@@ -418,8 +418,8 @@ SD.views.violation = (function () {
           anchor: el,
           items: [
             { act: 'open', text: '查看照片' },
-            { act: 'edit', text: '编辑' },
-            { act: 'del', text: '删除', danger: true }
+            { act: 'edit', text: '编辑', write: true },
+            { act: 'del', text: '删除', danger: true, write: true }
           ],
           onPick: function (it) {
             if (it.act === 'open') {

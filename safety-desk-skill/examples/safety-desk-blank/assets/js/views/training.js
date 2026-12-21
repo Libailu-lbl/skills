@@ -195,11 +195,11 @@ SD.views.training = (function () {
 
     var spacer = bar.querySelector('.spacer');
     // 搜索（名称 / 编号 / 对象 / 讲师 / 类型）
-    var q = U.h('<input class="input" placeholder="搜名称 / 编号 / 对象 / 讲师" style="width:200px" data-keep-focus="training">');
+    var q = U.h('<input class="input w-200" placeholder="搜名称 / 编号 / 对象 / 讲师" data-keep-focus="training" aria-label="搜索培训">');
     q.value = f.q || '';
     q.addEventListener('input', U.debounce(function () { f.q = q.value; redraw(); }, 250));
     spacer.appendChild(q);
-    var addBtn = U.h('<button class="btn sm primary">' + SD.icons.get('plus', 14) + '新增培训</button>');
+    var addBtn = U.h('<button class="btn sm primary" data-write>' + SD.icons.get('plus', 14) + '新增培训</button>');
     addBtn.addEventListener('click', function () { openTrainForm(ctx, null); });
     spacer.appendChild(addBtn);
     host.appendChild(bar);
@@ -213,7 +213,7 @@ SD.views.training = (function () {
       '<div class="js-tr-body"></div></section>');
     var body = card.querySelector('.js-tr-body');
     var subEl = card.querySelector('.js-tr-sub');
-    var headAdd = U.h('<button class="btn sm primary">' + SD.icons.get('plus', 14) + '新增培训</button>');
+    var headAdd = U.h('<button class="btn sm primary" data-write>' + SD.icons.get('plus', 14) + '新增培训</button>');
     headAdd.addEventListener('click', function () { openTrainForm(ctx, null); });
     card.querySelector('.js-tr-head').appendChild(headAdd);
     host.appendChild(card);
@@ -288,7 +288,7 @@ SD.views.training = (function () {
             key: '_rate', title: '参与情况', align: 'right',
             render: function (r) {
               return '<span class="num">' + (r.actual || 0) + ' / ' + (r.required || 0) + ' 人</span>' +
-                '<div class="stat-bar" style="margin-top:5px;height:4px"><i style="width:' +
+                '<div class="stat-bar stat-bar-sm"><i style="width:' +
                 (r.required ? Math.min(100, (r.actual / r.required) * 100) : 0) + '%"></i></div>';
             }
           },
@@ -315,8 +315,8 @@ SD.views.training = (function () {
             SD.auth.canExport()
               ? { act: 'download', text: '下载照片' + ((t.photos || []).length ? '（' + (t.photos || []).length + ' 张）' : '') }
               : { act: 'download', text: '下载照片（受限模式不可用）', disabled: true },
-            { act: 'edit', text: '编辑' },
-            { act: 'del', text: '删除', danger: true }
+            { act: 'edit', text: '编辑', write: true },
+            { act: 'del', text: '删除', danger: true, write: true }
           ],
           onPick: function (it) {
             var cur = SD.app.state.summary.trainings.filter(function (x) { return x.id === id; })[0] || t;

@@ -51,7 +51,9 @@ SD.auth = (function () {
     }
   };
 
+  /** sessionStorage 安全取用（隐私模式可能抛错 → null） */
   function ss() { try { return window.sessionStorage; } catch (e) { return null; } }
+  /** localStorage 安全取用（隐私模式可能抛错 → null） */
   function ls() { try { return window.localStorage; } catch (e) { return null; } }
 
   /** 当前角色：没在本次会话里解锁过 → 受限 */
@@ -73,6 +75,7 @@ SD.auth = (function () {
     return true;
   }
 
+  /** 角色定义（名称 / 权限列表）；未知角色按受限处理 */
   function roleInfo(role) { return ROLES[role || current()] || ROLES.restricted; }
 
   /** 权限判定：full 角色直接放行；否则查 perms */
@@ -154,6 +157,7 @@ SD.auth = (function () {
     return ('00000000' + h.toString(16)).slice(-8);
   }
 
+  /** 读取登录密码记录（加盐摘要）；不存在返回 null */
   function readPinRec() {
     var s = ls();
     if (!s) return null;
@@ -179,6 +183,7 @@ SD.auth = (function () {
       return (o && o.salt && o.hash) ? o : null;
     } catch (e) { return null; }
   }
+  /** 是否改过「清空数据专用密码」（没改过用默认密码） */
   function hasPurgePin() { return !!readPurgeRec(); }
 
   /** 校验清空专用密码；没改过时接受默认 888888 */

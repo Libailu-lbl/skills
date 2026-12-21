@@ -23,24 +23,41 @@ window.SD = window.SD || {};
 SD.app = (function () {
   var U = SD.utils;
 
+  /* ---------------- 筛选默认值（★ 第二批 #4） ----------------
+     首次启动与导入备份都从这一份整体重建。以前导入后只重建 4 个命名空间（todoKind/hazard/insp/cert），
+     dashboard / notice / training / specPermit / specPersonnel / devicePersonnel / keyWorks /
+     shift / violation / report 全丢成 undefined —— 视图虽然能懒初始化一部分字段，但看板选的月份、
+     工作看板的筛选、交接班的日期/班次都会莫名回到默认，和「切页保留」的承诺不一致。 */
+  function defaultFilters() {
+    var today = U.today();
+    var Y = today.slice(0, 4), YM = today.slice(0, 7);
+    var shiftCfg = (SD.CONFIG.shiftLog && SD.CONFIG.shiftLog.shifts) || [{ v: 'day' }];
+    return {
+      todoKind: 'all',
+      hazard: { status: 'all', severity: 'all', type: 'all', dept: 'all', q: '', year: Y },
+      insp: { range: 'week', q: '', year: Y },
+      training: { status: 'all', q: '', year: Y },
+      specPermit: { status: 'all', q: '', month: YM },
+      specPersonnel: { status: 'all', q: '' },
+      devicePersonnel: { status: 'all', q: '' },
+      notice: { q: '', year: Y },
+      todo: { q: '' },
+      cert: { level: 'all' },
+      violation: { q: '', year: Y, from: '', to: '' },
+      shift: { date: today, shift: (shiftCfg[0] || {}).v || 'day', month: YM },
+      keyWorks: { q: '', owner: '', cat: '', pri: '', over: false },
+      dashboard: { mode: 'month', ym: YM, depts: [], deptsInited: false, scopeSeen: '' },
+      report: { daily: today, weekly: today }
+    };
+  }
+
   /* ---------------- 全局状态 ---------------- */
   var state = {
     loading: true,        // 首次取数中
     error: null,          // 取数失败原因
     data: null,           // 原始数据集
     summary: null,        // metrics.summarize 的结果
-    filters: {
-      todoKind: 'all',
-      hazard: { status: 'all', severity: 'all', type: 'all', dept: 'all', q: '' },
-      insp: { range: 'week', q: '' },
-      training: { status: 'all', q: '' },
-      specPermit: { status: 'all', q: '' },
-      specPersonnel: { status: 'all', q: '' },
-      devicePersonnel: { status: 'all', q: '' },
-      notice: { q: '' },
-      todo: { q: '' },
-      cert: { level: 'all' }
-    },
+    filters: defaultFilters(),
     sort: {
       hazard: { key: 'priority', dir: 'asc' },
       insp: { key: 'scheduledDate', dir: 'asc' },
@@ -125,6 +142,12 @@ SD.app = (function () {
     if (!SD.auth.can('special.view')) {
       var btn = U.h('<button class="btn primary">' + SD.icons.get('shield', 16) + '切换为「安全员（全权）」</button>');
       btn.addEventListener('click', function () {
+        /* ★ 第二批 #5：原来是直接 SD.auth.set('safety_officer')（免密），以前靠写守卫误伤 .btn.primary 拦着；
+           守卫改成显式 data-write 后必须补回正当流程 —— 走六位密码解锁弹窗 */
+        if (!SD.auth.can('data.write')) {
+          openPinDialog({ title: '输入密码切换为安全员', desc: '「特种作业」模块需要安全员权限，输入六位密码解锁。' });
+          return;
+        }
         SD.auth.set('safety_officer');
         syncRoleUI();
         U.toast('已切换为安全员，权限已恢复', 'ok');
@@ -136,40 +159,136 @@ SD.app = (function () {
   }
 
   /* ---------------- 统一刷新入口 ---------------- */
-  /** 记下当前聚焦的「需保持聚焦」控件（各版块搜索框，data-keep-focus 标记） */
+  /** 记下当前聚焦的视图内控件（★ 第四批 #13 扩展）
+      原来只认带 data-keep-focus 的搜索框；现在：
+        · 带 data-keep-focus 的控件（搜索框 / 排序下拉 / 月份框 / 日期框…）按 key 记；
+        · 视图内任何有 id 的控件（如 #rptDate）按 id 兜底记；
+        · 光标位置只在支持选区的控件上记（select / button 的 selectionStart 为 undefined）。 */
   function captureFocus() {
     var ae = document.activeElement;
-    if (ae && ae.dataset && ae.dataset.keepFocus) {
-      return {
-        key: ae.dataset.keepFocus,
-        start: ae.selectionStart == null ? null : ae.selectionStart,
-        end: ae.selectionEnd == null ? null : ae.selectionEnd
-      };
-    }
-    return null;
+    if (!ae || ae === document.body) return null;
+    if (!els.view || !els.view.contains(ae)) return null;   // 弹窗 / 菜单内的焦点由各自关闭时归还
+    var key = (ae.dataset && ae.dataset.keepFocus) || '';
+    var id = ae.id || '';
+    if (!key && !id) return null;
+    return {
+      key: key,
+      id: id,
+      start: ae.selectionStart == null ? null : ae.selectionStart,
+      end: ae.selectionEnd == null ? null : ae.selectionEnd
+    };
   }
-  /** 重渲析后把聚焦还给同一个搜索框。
+  /** 重渲析后把聚焦还给同一个控件（先按 data-keep-focus，找不到再按 id）。
       否则：在搜索框打字 → 停顿 250ms 触发 ctx.refresh() → 整个视图 DOM 重建 →
       新输入框虽然文字从 f.q 恢复，聚焦却丢了，表现为「没法连续输入」。 */
   function restoreFocus(f) {
     if (!f || !els.view) return;
-    var el = els.view.querySelector('[data-keep-focus="' + f.key + '"]');
-    if (!el) return;
-    el.focus();
+    var el = null;
+    if (f.key) el = els.view.querySelector('[data-keep-focus="' + f.key + '"]');
+    if (!el && f.id) {
+      var byId = document.getElementById(f.id);
+      if (byId && els.view.contains(byId)) el = byId;
+    }
+    if (!el || typeof el.focus !== 'function') return;
+    try { el.focus(); } catch (e) { return; }
     if (f.start != null) { try { el.setSelectionRange(f.start, f.end); } catch (e) {} }
   }
 
   function refreshAll() {
     syncRolePill();   // 角色徽标随每次刷新同步
+    state._memo = {}; // ★ 2026-12-21 第三批 #7：视图单次渲染内的结果缓存，每次刷新作废
     var focus = captureFocus();
     renderView();
     restoreFocus(focus);
   }
 
+  /* ---------------- 渲染兜底（★ 第二批 #3） ----------------
+     以前 view.render / view.sub 一抛错，整个 #view 就停在半截（或空白），用户只看到白屏，
+     也不知道去哪反馈。现在：出错只把这一个页面换成错误态（带原因 + 重试 + 导出诊断信息），
+     导航 / 顶栏其它功能照常可用，切到别的页面不受影响。 */
+
+  var activeRouteId = 'overview';
+
+  /** 诊断快照：只放定位用信息（路由/错误/堆栈/角色/数据条数/存储版本），不导出业务正文与照片 */
+  function renderDiag(err, id) {
+    var counts = {};
+    try {
+      var d = state.data || {};
+      Object.keys(d).forEach(function (k) { if (Array.isArray(d[k])) counts[k] = d[k].length; });
+    } catch (e) {}
+    return {
+      at: new Date().toISOString(),
+      route: id,
+      routeName: (SD.router.find(id) || {}).name || '',
+      role: (SD.auth && SD.auth.current) ? SD.auth.current() : '',
+      message: err && err.message ? String(err.message) : String(err),
+      stack: err && err.stack ? String(err.stack).split('\n').slice(0, 12).join('\n') : '',
+      userAgent: (typeof navigator !== 'undefined' && navigator.userAgent) || '',
+      storageRev: (SD.store && typeof SD.store.rev === 'function') ? SD.store.rev() : null,
+      dataCounts: counts
+    };
+  }
+
+  /** 一键导出诊断信息：优先下载 JSON；环境不支持下载（内嵌预览 / 测试）则弹窗给可复制的文本 */
+  function exportDiag(info) {
+    var text = JSON.stringify(info, null, 2);
+    var name = 'safety-desk-diag-' + U.today() + '.json';
+    try {
+      if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        var url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+        var a = document.createElement('a');
+        a.href = url; a.download = name; a.hidden = true;
+        document.body.appendChild(a); a.click();
+        setTimeout(function () {
+          try { URL.revokeObjectURL(url); if (a.parentNode) a.parentNode.removeChild(a); } catch (e) {}
+        }, 800);
+        U.toast('诊断信息已导出：' + name, 'ok');
+        return true;
+      }
+    } catch (e) {}
+    SD.comp.dialog.open({
+      title: '诊断信息（可全选复制给维护人员）', width: 640, readonly: true, hideCancel: true, okText: '关闭',
+      body: '<div><p class="t-3 t-sm mb-6">当前环境不支持直接下载文件，复制下面这段文字即可。</p>' +
+            '<textarea class="input" id="diagTxt" rows="14" readonly aria-label="诊断信息">' + U.esc(text) + '</textarea></div>'
+    });
+    return false;
+  }
+
+  function renderErrorView(err, id) {
+    U.clear(els.view);
+    var viewName = (SD.router.find(id) || {}).name || id;
+    var box = SD.comp.state.build('error', {
+      title: '页面渲染失败（' + viewName + '）',
+      desc: '「' + viewName + '」渲染时出错：' + ((err && err.message) || err) +
+            '。你的数据已保存在本机，可先重试；也可先切到其它页面继续使用。',
+      retry: function () { refreshAll(); }
+    });
+    var acts = box.querySelector('.state-actions');
+    if (acts) {
+      var dBtn = U.h('<button type="button" class="btn ghost">' + SD.icons.get('download', 15) + '导出诊断信息</button>');
+      dBtn.addEventListener('click', function () {
+        try { exportDiag(renderDiag(err, id)); }
+        catch (e) { U.toast('诊断信息导出失败：' + ((e && e.message) || e), 'err'); }
+      });
+      acts.appendChild(dBtn);
+    }
+    els.view.appendChild(box);
+  }
+
   function renderView() {
-    var id = SD.router.current();
+    try {
+      activeRouteId = SD.router.current();
+      renderViewInner(activeRouteId);
+    } catch (err) {
+      try { renderErrorView(err, activeRouteId); }
+      catch (e2) { try { U.clear(els.view); } catch (e3) {} }
+      try { if (window.console && console.error) console.error('[renderView]', err); } catch (e4) {}
+    }
+  }
+
+  function renderViewInner(id) {
     var view = SD.views[id];
-    if (!view) id = 'overview', view = SD.views.overview;
+    if (!view) { id = 'overview'; activeRouteId = id; view = SD.views.overview; }
 
     var s = state.summary;
 
@@ -256,8 +375,9 @@ SD.app = (function () {
   }
 
   /* ---------------- 待办「标记完成」 ----------------
-     乐观更新：先按本地规则改内存数据并刷新（界面立刻响应），
-     成功后再 reload 与数据源对齐；失败则整体回滚并提示。
+     ★ 2026-12-21 第三批 #6 起：**先接口、成功后 reload**。不再先按本地规则改内存
+     （乐观镜像），也不做整包 U.clone 快照回滚 —— 接口失败时数据尚未被改过，
+     只需 toast 提示，不存在需要回滚的脏数据。
      四类单据各走各的状态机（2026-10-24 起待办覆盖四类全部未完成项）：
        隐患   → 按状态机推进一步（待整改→整改中→待验收→已闭环）
        巡检   → 直接标记完成（补默认执行记录）
@@ -266,30 +386,23 @@ SD.app = (function () {
   /* 上一次计过使用次数的页面：避免同一页反复 refreshAll 把次数刷上去 */
   var lastCountedId = null;
 
-  var PERMIT_ACT = { pending: '提交审批', approved: '批准', working: '开工', done: '标记完工' };
-
   function completeTodo(item) {
     var s = state.summary;
     if (!s) return;
 
-    var prev = U.clone(state.data);   // 回滚快照
-
-    function applyLocal() {
-      state.summary = SD.metrics.summarize(state.data);
-      refreshAll();
-    }
-    function rollback(msg) {
-      state.data = prev;
-      state.summary = SD.metrics.summarize(state.data);
-      refreshAll();
-      U.toast(msg || '操作失败，已回滚', 'err');
-    }
+    /* ★ 2026-12-21 第三批 #6/#9：
+       · 不再整包 U.clone 做回滚快照，也不先在本地改一遍再让数据层改第二遍 ——
+         fetchAll 起改为直接读 store 数据，乐观镜像会落到同一对象上导致重复流转；
+       · 统一先调 api（本机实现是微任务级返回），成功后再重算并刷新；失败时数据
+         尚未被改过，只需提示，不需要「整体回滚」；
+       · 状态名 / 作业票流转表改读 metrics 的唯一来源，删掉本文件副本。 */
+    function done(msg) { U.toast(msg, 'ok'); reload(); }
+    function fail(e) { U.toast((e && e.message) ? e.message : '操作失败', 'err'); }
 
     if (item.kind === 'inspection') {
       var t = findById(state.data.inspections, item.ref.id);
       if (!t) return U.toast('任务不存在', 'err');
-      /* ★ 2026-11-12：这里原来传 hazardCount: 0，会把用户填过的条数**清零**（数据损坏级）。
-         completeInspection 在没传条数时会退回原值，所以直接不传即可。
+      /* ★ 2026-11-12：不传 hazardCount（传 0 会把用户填过的条数清零）；
          多部门单的「现场情况」按明细合成，避免一键完成把已有描述盖成「无异常项」。 */
       var findings = '现场正常，无异常项';
       if (t.problems && t.problems.length) {
@@ -298,43 +411,34 @@ SD.app = (function () {
         });
         if (parts.length) findings = parts.join('；');
       }
-      t.status = 'done';
-      t.completedAt = s.today;
-      t.record = Object.assign({}, t.record, { findings: findings, signedBy: t.executor, signedAt: s.today });
-      applyLocal();
       SD.api.completeInspection(t.id, { findings: findings, signedBy: t.executor })
-        .then(function () { U.toast('巡检已标记完成', 'ok'); reload(); }, function (e) { rollback(e && e.message); });
+        .then(function () { done('巡检已标记完成'); }, fail);
       return;
     }
 
     if (item.kind === 'permit') {
       var p = findById(state.data.workPermits, item.ref.id);
       if (!p) return U.toast('作业票不存在', 'err');
-      var NEXT = { draft: 'pending', pending: 'approved', approved: 'working', working: 'done' };
-      var to = NEXT[p.status];
+      var to = SD.metrics.permitNext(p.status);
       if (!to) return U.toast('该作业票已完工，无需再处理');
-      // 本地镜像（与 views/specPermit.transition 的 local 实现保持一致）
       var patch = { status: to };
       if (to === 'approved') {
-        patch.approvedBy = '李伯陆';
+        patch.approvedBy = SD.CONFIG.operatorName;
         patch.approvedAt = s.today + ' ' + new Date().toTimeString().slice(0, 5);
       }
-      Object.keys(patch).forEach(function (k) { p[k] = patch[k]; });
-      applyLocal();
       SD.api.updateWorkPermit(p.id, patch)
-        .then(function () { U.toast('作业票已' + PERMIT_ACT[to], 'ok'); reload(); },
-              function (e) { rollback(e && e.message); });
+        .then(function () {
+          /* 文案沿用原提示「作业票已批准」；其余动作直接取公共动作名 */
+          done('作业票已' + (to === 'approved' ? '批准' : SD.metrics.PERMIT_ACTION_NAME[to]));
+        }, fail);
       return;
     }
 
     if (item.kind === 'training') {
       var tr = findById(state.data.trainings, item.ref.id);
       if (!tr) return U.toast('培训不存在', 'err');
-      tr.status = 'done';
-      applyLocal();
       SD.api.updateTraining(tr.id, { status: 'done' })
-        .then(function () { U.toast('培训已标记完成', 'ok'); reload(); },
-              function (e) { rollback(e && e.message); });
+        .then(function () { done('培训已标记完成'); }, fail);
       return;
     }
 
@@ -343,22 +447,8 @@ SD.app = (function () {
     if (!h) return U.toast('隐患不存在', 'err');
     var next = SD.metrics.nextStatus(h.status);
     if (!next) return U.toast('该隐患已闭环，无需再处理');
-
-    // 本地镜像（与 dataSource.advanceHazard 的 local 实现保持一致）
-    var NAME = { pending: '待整改', fixing: '整改中', verifying: '待验收', closed: '已闭环', delayed: '已延期' };
-    var from = NAME[h.status] || h.status;
-    if (next === 'closed') h.closedAt = s.today;
-    h.status = next;
-    h.flow = h.flow || [];
-    h.flow.push({
-      at: s.today + ' ' + new Date().toTimeString().slice(0, 5),
-      by: '王安全', from: from, to: NAME[next], note: '待办区一键推进'
-    });
-    applyLocal();
-
     SD.api.advanceHazard(h.id, next, { note: '待办区一键推进' })
-      .then(function () { U.toast('已推进到「' + NAME[next] + '」', 'ok'); reload(); },
-            function (e) { rollback(e && e.message); });
+      .then(function () { done('已推进到「' + SD.metrics.hazardStatusName(next) + '」'); }, fail);
   }
 
   function findById(arr, id) {
@@ -458,7 +548,7 @@ SD.app = (function () {
       '<label class="field"><span class="lbl">副标题</span>' +
         '<input class="input" id="setSub" maxlength="30" value="' + U.esc(cur.appSub) + '" placeholder="如：日常安全办公">' +
       '</label>' +
-      '<p class="t-3 t-sm" style="margin:2px 0 0">左上角的图标和文字都能点开这里；名称同时作为浏览器标签名，随「导出」一起备份。</p>' +
+      '<p class="t-3 t-sm mt-2">左上角的图标和文字都能点开这里；名称同时作为浏览器标签名，随「导出」一起备份。</p>' +
     '</div>');
 
     var pick = body.querySelector('.js-pick');
@@ -519,7 +609,7 @@ SD.app = (function () {
   function openPinDialog(opts) {
     opts = opts || {};
     var body = U.h('<div class="form-grid">' +
-      '<p class="t-2 t-sm" style="margin:0 0 2px">' +
+      '<p class="t-2 t-sm mb-2">' +
         U.esc(opts.desc || '输入六位安全员密码解锁。本次打开有效，关掉页面再进仍是受限。') + '</p>' +
       '<label class="field"><span class="lbl">安全员密码（6 位数字）</span>' +
         '<input class="input pin-input" id="pinInput" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••">' +
@@ -573,8 +663,8 @@ SD.app = (function () {
       '<p class="t-3 t-sm">' + (needOld ? '' : '现在用的是默认密码 123456。') +
         '密码只存本机（加盐摘要）；换浏览器或清站点数据后回到默认。</p>' +
       /* ---- 清空数据专用密码（与登录密码分开） ---- */
-      '<hr style="border:0;border-top:1px solid var(--line,#e3e7ee);margin:10px 0 6px">' +
-      '<p class="t-2 t-sm" style="margin:0">清空数据专用密码：<b>「清空数据」这类不可撤销的操作</b>专用，' +
+      '<hr class="form-sep">' +
+      '<p class="t-2 t-sm">清空数据专用密码：<b>「清空数据」这类不可撤销的操作</b>专用，' +
         '与上面的登录密码相互独立。' +
         (SD.auth.hasPurgePin() ? '' : '现在用的是默认 <b>' + SD.auth.DEFAULT_PURGE_PIN + '</b>，建议改掉。') + '</p>' +
       '<label class="field"><span class="lbl">新的专用密码（6 位数字，留空 = 不改）</span>' +
@@ -632,7 +722,7 @@ SD.app = (function () {
     opts = opts || {};
     var isBlank = !!SD.initial;        // 空白版 = 清成空白；示例版 = 恢复出厂示例
     var body = U.h('<div class="form-grid">' +
-      '<p class="t-2 t-sm" style="margin:0 0 4px">' +
+      '<p class="t-2 t-sm mb-4">' +
         (isBlank
           ? '这会把本机录入的<strong>全部数据清空</strong>，且<strong>无法撤销</strong>。建议先「导出备份」。'
           : '这会丢弃你在本机做的<strong>全部改动</strong>（隐患、巡检、培训、台账…），恢复成出厂示例数据。建议先「导出备份」。') +
@@ -727,7 +817,12 @@ SD.app = (function () {
   }
 
   /* ---------------- 受限模式：拦下所有写操作 ---------------- */
-  var WRITE_SEL = '.btn.primary, .btn.danger, [data-act="edit"], [data-act="del"], [data-write], .sl-ev-add, .sl-ev-del, .todo-check';
+  /* ★ 第二批 #5：写操作守卫只认显式 data-write。
+     以前用「.btn.primary / .btn.danger / [data-act=edit|del] / .sl-ev-add ...」靠样式与命名猜：
+       · 会误伤：错误态的「重试」、只读弹窗的「关闭」、受限模式下本来允许的「打印」都是 .btn.primary
+       · 会漏：下拉菜单里的 .dd-item（编辑/删除/推进）、ghost 样式的写按钮（上传照片等）都猜不到
+     现在每个写按钮由视图显式标 data-write；通用弹窗的确定键在 dialog.js 里按「有 onOk 且非 readonly」自动标。 */
+  var WRITE_SEL = '[data-write]';
   function installWriteGuard() {
     document.addEventListener('click', function (e) {
       if (SD.auth.can('data.write')) return;
@@ -1044,12 +1139,8 @@ SD.app = (function () {
         var r = SD.store.importJSON(String(reader.result));
         if (!r.ok) { U.toast(r.msg, 'err'); return; }
         U.toast(r.msg, 'ok');
-        state.filters = {
-          todoKind: 'all',
-          hazard: { status: 'all', severity: 'all', type: 'all', dept: 'all', q: '' },
-          insp: { range: 'week' },
-          cert: { level: 'all' }
-        };
+        /* ★ 第二批 #4：按完整默认表整体重建（15 个筛选键 = 14 个命名空间 + todoKind，不再只重置 4 个把其余筛选丢成 undefined） */
+        state.filters = defaultFilters();
         load();
       };
       reader.onerror = function () { U.toast('文件读取失败', 'err'); };
@@ -1136,6 +1227,18 @@ SD.app = (function () {
 
     // 3.7) 空闲看门狗：连续 30 分钟（config.security.idleLockMin）无操作 → 自动退回受限
     startIdleWatch();
+
+    // 3.8) 多标签同步（★ 2026-12-21）：其他标签页写入更新快照 → 本页接管并重绘；
+    //      切回页面时再查一次，防止后台标签页的 storage 事件被浏览器节流
+    if (SD.store.onExternalChange) {
+      SD.store.onExternalChange(function () {
+        U.toast('检测到另一个标签页更新了数据，本页已同步到最新', 'ok');
+        reload();
+      });
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && SD.store.checkExternal) SD.store.checkExternal();
+    });
 
     // 4) 取数（先等照片仓库就绪：localStorage 里的大图是 vault 引用，要水合回内存）
     if (SD.store && SD.store.init) SD.store.init().then(load, load);

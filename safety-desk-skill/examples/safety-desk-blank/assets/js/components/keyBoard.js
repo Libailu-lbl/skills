@@ -153,9 +153,9 @@ SD.comp.keyBoard = (function () {
     var advHtml = done
       ? '<span class="kw-done">' + SD.icons.get('check', 12) + '已闭环</span>'
       : (canAdv
-          ? '<button class="kw-adv" type="button" data-act="advance" data-id="' + U.esc(t.id) + '">' +
+          ? '<button class="kw-adv" type="button" data-write data-act="advance" data-id="' + U.esc(t.id) + '">' +
             '推进到「' + next.name + '」→</button>'
-          : '<button class="kw-adv is-locked" type="button" data-act="advance" data-id="' + U.esc(t.id) + '"' +
+          : '<button class="kw-adv is-locked" type="button" data-write data-act="advance" data-id="' + U.esc(t.id) + '"' +
             ' disabled aria-disabled="true" title="受限模式：推进状态需要安全员权限，点右上角「受限模式」输入六位密码解锁">' +
             SD.icons.get('lock', 11) + '推进到「' + next.name + '」</button>');
 
@@ -177,10 +177,10 @@ SD.comp.keyBoard = (function () {
   }
 
   function sumHtml(st) {
-    return '<span class="kw-k"><b class="kw-dot" style="background:var(--brand)"></b>重点事项 <em>' + st.total + '</em> 项</span>' +
-      '<span class="kw-k"><b class="kw-dot" style="background:var(--info)"></b>进行中 <em>' + st.doing + '</em></span>' +
-      '<span class="kw-k' + (st.over ? ' is-danger' : '') + '"><b class="kw-dot" style="background:var(--danger)"></b>已逾期 <em>' + st.over + '</em></span>' +
-      '<span class="kw-k"><b class="kw-dot" style="background:var(--ok)"></b>完成率 <em>' + st.rate + '%</em></span>' +
+    return '<span class="kw-k"><b class="kw-dot c-brand"></b>重点事项 <em>' + st.total + '</em> 项</span>' +
+      '<span class="kw-k"><b class="kw-dot c-info"></b>进行中 <em>' + st.doing + '</em></span>' +
+      '<span class="kw-k' + (st.over ? ' is-danger' : '') + '"><b class="kw-dot c-danger"></b>已逾期 <em>' + st.over + '</em></span>' +
+      '<span class="kw-k"><b class="kw-dot c-ok"></b>完成率 <em>' + st.rate + '%</em></span>' +
       '<span class="kw-prog" aria-hidden="true"><i style="width:' + st.rate + '%"></i></span>' +
       '<span class="kw-prog-txt">已完成 ' + st.done + ' / ' + st.total + ' 项</span>';
   }
@@ -208,7 +208,7 @@ SD.comp.keyBoard = (function () {
   function injectDelete(modal, ctx, item) {
     var foot = modal.querySelector('.modal-foot');
     if (!foot) return;
-    var btn = U.h('<button class="btn danger sm js-kw-del" type="button">删除</button>');
+    var btn = U.h('<button class="btn danger sm js-kw-del" data-write type="button">删除</button>');
     foot.insertBefore(btn, foot.firstChild);
     btn.addEventListener('click', function () {
       SD.comp.dialog.confirm({
@@ -337,7 +337,7 @@ SD.comp.keyBoard = (function () {
 
     /* ---- 筛选栏 ---- */
     var q = U.h('<input class="input kw-q" type="search" placeholder="搜事项 / 负责人 / 备注"' +
-      ' value="' + U.esc(f.q) + '" data-keep-focus="keyWorks">');
+      ' value="' + U.esc(f.q) + '" data-keep-focus="keyWorks" aria-label="搜索重要工作">');
     q.addEventListener('input', function () { f.q = q.value; redraw(); });
     fBox.appendChild(q);
 

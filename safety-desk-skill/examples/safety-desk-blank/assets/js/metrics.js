@@ -133,6 +133,7 @@ SD.metrics = (function () {
     ok:      { n: '正常',    cls: 'b-ok',     rank: 3 },
     unknown: { n: '—',       cls: 'b-mute',   rank: 4 }
   };
+  /** 证件补派生字段（剩余天数 / 等级 / 等级名），返回新对象不改原记录 */
   function enrichCert(c, today) {
     var x = Object.assign({}, c);
     x._daysLeft = certDaysLeft(x, today);
@@ -442,6 +443,7 @@ SD.metrics = (function () {
         用月末会把后来事实倒灌进历史（fixDate 只看有没有，不看是哪天）。 */
   var YM_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
+  /** 把年/月入参归一成统计区间（kind / ym / year / months / days / start / end / prevYm） */
   function rangeOf(today, scope) {
     today = today || U.today();
     /* 两种入参都认：`'2026-11'`（视图里顺手传）与 `{ ym:'2026-11' }`（与 inspectionStats 一致）。
@@ -489,6 +491,7 @@ SD.metrics = (function () {
       .map(function (ym) { return { ym: ym, records: cnt[ym] }; });
   }
 
+  /** 一条巡检任务的隐患照片张数（photos 非数组时按 0） */
   function photoCountOf(t) {
     return Object.prototype.toString.call(t && t.photos) === '[object Array]' ? t.photos.length : 0;
   }
@@ -509,6 +512,7 @@ SD.metrics = (function () {
     return Math.max(0, Number(r) || 0);
   }
 
+  /** 非数组一律当空数组（老数据 / 脏数据兜底） */
   function arrOf(v) {
     return Object.prototype.toString.call(v) === '[object Array]' ? v : [];
   }
@@ -732,6 +736,7 @@ SD.metrics = (function () {
     };
   }
 
+  /** 巡检照片口径汇总；第三参可传 { ym } 或 'YYYY-MM' 按月统计 */
   function inspectionPhotos(data, today, scope) {
     today = today || U.today();
     var R = rangeOf(today, scope);
@@ -782,11 +787,27 @@ SD.metrics = (function () {
      ------------------------------------------------------------------ */
   var LEVEL_ORDER = ['major', 'large', 'general'];
 
+  /** 巡检隐患条数 / 整改三态汇总；第三参可传 { ym } 或 'YYYY-MM' 按月统计 */
   function inspectionStats(data, today, scope) {
     today = today || U.today();
     var R = rangeOf(today, scope);
     var all = (data && data.inspections) || [];
     return statsOf(scopeInspections(all, R), all, R, today);
+  }
+
+  /** 同区间「记录 / 条数 / 整改」+「照片按部门汇总」一次筛、一次返回（★ 2026-12-21 第三批 #7）
+      看板月档原先对同一个月分别调 inspectionPhotos / inspectionStats（外加页头再算一遍），
+      同一批记录被反复筛与遍历。这里共用一次 scopeInspections，结果与两个单独入口逐值相等。 */
+  function inspectionBundle(data, today, scope) {
+    today = today || U.today();
+    var R = rangeOf(today, scope);
+    var all = (data && data.inspections) || [];
+    var scoped = scopeInspections(all, R);
+    return {
+      range: R,
+      stats: statsOf(scoped, all, R, today),
+      photos: photosOf(scoped, R)
+    };
   }
 
   /** 聚合层：只吃「已筛过的记录」（insp），all 只用于 recordsAll / weekRate / 跨月补完 */
@@ -799,7 +820,6 @@ SD.metrics = (function () {
     var byStatus = { planned: 0, done: 0, rescheduled: 0, cancelled: 0 };
     var hazardCount = 0, hazardTasks = 0;
     var fix = { none: 0, doing: 0, done: 0 };
-    var fixTasks = { none: 0, doing: 0, done: 0 };
     var byLevelMap = {}, byDeptMap = {};
 
     /* ★ 2026-11-12：整改期限六格 + 最长逾期天数（逾期多少天，页面直接显示） */
@@ -828,8 +848,6 @@ SD.metrics = (function () {
 
       hazardCount += n;
       hazardTasks += 1;                     // ★ 记录级，不能按行 ++
-
-      fixTasks[fixStatusOf(t)] += 1;        // 整单闭环任务数
 
       /* 趋势·上报：整单条数归到计划月份（与 inspectionPhotos.trend 同一归月依据） */
       if (t.scheduledDate) {
@@ -953,7 +971,6 @@ SD.metrics = (function () {
       byLevel: byLevel,
       byDept: byDept,
       fix: fix,
-      fixTasks: fixTasks,
       fixRate: hazardCount ? fix.done / hazardCount : null,
       /* ★ 2026-11-12 新增（**只增不改**：老字段名与形状一律不动，避免下游断言与调用点连锁） */
       due: due,                          // 六格，见 rowDueOf
@@ -1024,6 +1041,34 @@ SD.metrics = (function () {
     var o = nextOptions(status);
     return o.length ? o[0] : null;
   }
+
+  /* ---------------- 状态显示名 / 作业票状态机（★ 2026-12-21 第三批 #9 抽出） ----------------
+     原先 dataSource.advanceHazard / voidHazard / createHazard 与 app.completeTodo 各写一份
+     隐患状态中文名，specPermit.js 与 app.completeTodo 又各写一份作业票流转表 ——
+     四份副本，改一处漏三处。现在统一在这里：数据层、视图、待办推进都只认这一份。 */
+  var HAZARD_STATUS_NAME = {
+    pending: '待整改', fixing: '整改中', verifying: '待验收',
+    closed: '已闭环', delayed: '已延期', void: '已作废'
+  };
+  /** 隐患状态码 → 中文名（含「已作废」；未知值原样返回） */
+  function hazardStatusName(status) { return HAZARD_STATUS_NAME[status] || status || ''; }
+
+  var PERMIT_TRANSITIONS = {
+    draft:    ['pending'],
+    pending:  ['approved', 'void'],
+    approved: ['working', 'void'],
+    working:  ['done'],
+    done:     [],
+    void:     []
+  };
+  /* 动作名（下拉菜单「动作（目标状态）」用；待办 toast 的「作业票已批准」单独沿用短词） */
+  var PERMIT_ACTION_NAME = { pending: '提交审批', approved: '批准作业', working: '开工', done: '标记完工', void: '作废' };
+  /* 待办「标记完成」的默认下一步（主链）：draft → pending → approved → working → done */
+  var PERMIT_NEXT = { draft: 'pending', pending: 'approved', approved: 'working', working: 'done' };
+  /** 作业票主链下一步状态；已完工 / 作废返回 null */
+  function permitNext(status) { return PERMIT_NEXT[status] || null; }
+  /** 作业票当前状态允许流转到的目标状态列表（不含自身与终态） */
+  function permitOptions(status) { return PERMIT_TRANSITIONS[status] || []; }
 
   /* ---------------- 特种作业 ---------------- */
   /** 人员资质派生：剩余天数 + 预警档位（复用证书口径）+ 状态显示名 */
@@ -1115,15 +1160,14 @@ SD.metrics = (function () {
       notices: data.notices || [],
       violations: (data.violations || []).slice(),   /* 安全违章考核单（2026-11-04） */
       keyWorks: (data.keyWorks || []).slice(),       /* 安全重要工作看板（★ 2026-11-10） */
-      deptRates: deptRates(live),
-      deptTrend: deptTrend(data, today),
+      /* ★ 2026-12-21 第三批 #7：这里不再算 deptRates / deptTrend / typeDist / trend ——
+         四个字段视图层零消费（看板趋势走 inspectionStats/inspectionPhotos，部门汇总也走巡检），
+         每次 summarize 白扫 4 遍全量隐患。函数本身保留导出，需要时仍可单独调用。 */
       /* ★ 2026-11-10：看板隐患计数的新口径 —— 巡检任务上传的隐患照片，按部门汇总 */
       inspectionPhotos: inspectionPhotos(data, today),
       /* ★ 2026-11-11：巡检侧统一口径（记录 / 隐患条数 / 整改三态）。
          巡检页与看板都只读这一份，保证两页数字一致。 */
       inspectionStats: inspectionStats(data, today),
-      typeDist: typeDist(live),
-      trend: hazardTrend(data, today),
 
       /* 特种作业：派生 + 聚合 */
       specialPersonnel: (data.specialPersonnel || []).map(function (p) { return enrichSpecialPerson(p, today); }),
@@ -1163,6 +1207,13 @@ SD.metrics = (function () {
     TRANSITIONS: TRANSITIONS,
     nextOptions: nextOptions,
     nextStatus: nextStatus,
+    /* ★ 2026-12-21 第三批 #9：状态名与作业票状态机唯一来源 */
+    HAZARD_STATUS_NAME: HAZARD_STATUS_NAME,
+    hazardStatusName: hazardStatusName,
+    PERMIT_TRANSITIONS: PERMIT_TRANSITIONS,
+    PERMIT_ACTION_NAME: PERMIT_ACTION_NAME,
+    permitNext: permitNext,
+    permitOptions: permitOptions,
     enrichHazard: enrichHazard,
     certDaysLeft: certDaysLeft,
     certLevel: certLevel,
@@ -1175,6 +1226,7 @@ SD.metrics = (function () {
     deptTrend: deptTrend,
     inspectionPhotos: inspectionPhotos,
     inspectionStats: inspectionStats,
+    inspectionBundle: inspectionBundle,
     /* ★ 2026-11-12 v1.3.9 看板月视图：区间描述 + 月份候选。
        视图只从这里取，不要在页面里自己拼 'YYYY-MM' 或算月末。 */
     inspectionRange: rangeOf,

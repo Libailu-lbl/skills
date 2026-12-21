@@ -161,22 +161,34 @@ const skip = requestInterceptor(r => {
   ok('视图暴露了 XIO 配置（含 11 个字段）', !!XIO && XIO.fields.length === 11, XIO && XIO.fields.length);
   ok('判重字段是证件编号', XIO.keyField === 'idNo');
 
+  /* 证书状态按「今天」实时推，固定日期会随时间过期 → 用相对今天的天数造数据 */
+  const pad2 = n => (n < 10 ? '0' : '') + n;
+  const dayShift = n => {
+    const t = new Date();
+    t.setHours(12, 0, 0, 0);
+    t.setDate(t.getDate() + n);
+    return t.getFullYear() + '-' + pad2(t.getMonth() + 1) + '-' + pad2(t.getDate());
+  };
+  const dFar = dayShift(300);
+  const dNear = dayShift(30);
+  const dPast = dayShift(-30);
+
   const HEAD = ['姓名', '工号', '所属部门', '岗位', '证书类型', '证件编号', '证书有效期至', '联系方式', '备注'];
-  const rowOK = ['李四', '06123', '仓储物流部', '叉车班', '', '320602199001011234', '2027-05-20', '13800000001', ''];
+  const rowOK = ['李四', '06123', '仓储物流部', '叉车班', '', '320602199001011234', dFar, '13800000001', ''];
   const rowsOK = [['特种设备人员台账'], [], HEAD,
     rowOK,
-    ['王五', '06456', '仓储物流部', '发泡仓', 'N1', '320602199202022345', '2026-12-01', '', ''],
-    ['赵六', '06789', '设备动力部', '设备', 'N1', '320602198803033456', '2025-01-01', '', '']
+    ['王五', '06456', '仓储物流部', '发泡仓', 'N1', '320602199202022345', dNear, '', ''],
+    ['赵六', '06789', '设备动力部', '设备', 'N1', '320602198803033456', dPast, '', '']
   ];
 
   const r1 = IO._analyze(rowsOK, XIO);
   ok('表头不在第一行也能识别（第 3 行）', r1.headLine === 3, r1.headLine);
   ok('3 条全部有效', !r1.fatal && r1.valid.length === 3, (r1.valid || []).length + ' / ' + (r1.errors || []).length);
   ok('证书类型留空取默认 N1', r1.valid[0].certType === 'N1', r1.valid[0].certType);
-  ok('日期统一成 YYYY-MM-DD', r1.valid[0].validTo === '2027-05-20', r1.valid[0].validTo);
-  ok('状态留空时按有效期推（2027 年 → 有效）', r1.valid[0].status === 'valid', r1.valid[0].status);
-  ok('2026-12-01 落在 90 天内 → pending_review', r1.valid[1].status === 'pending_review', r1.valid[1].status);
-  ok('2025-01-01 已过 → expired', r1.valid[2].status === 'expired', r1.valid[2].status);
+  ok('日期统一成 YYYY-MM-DD', r1.valid[0].validTo === dFar, r1.valid[0].validTo);
+  ok('状态留空时按有效期推（距今 300 天 → 有效）', r1.valid[0].status === 'valid', r1.valid[0].status);
+  ok('距今 30 天落在 90 天内 → pending_review', r1.valid[1].status === 'pending_review', r1.valid[1].status);
+  ok('距今 -30 天已过 → expired', r1.valid[2].status === 'expired', r1.valid[2].status);
 
   /* 缺必需列 */
   const r2 = IO._analyze([['姓名', '部门'], ['张三', '仓储']], XIO);

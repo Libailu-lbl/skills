@@ -27,7 +27,7 @@ node tests/smoke_shift.js http://127.0.0.1:8124/index.html    # 终端 B
 
 ## 套件清单
 
-### 可运行示例（`examples/safety-desk-blank`，共 1414 项 / 18 套）
+### 可运行示例（`examples/safety-desk-blank`，共 1825 项 / 26 套）
 
 | 套件 | 项数 | 覆盖 |
 |---|---|---|
@@ -49,6 +49,13 @@ node tests/smoke_shift.js http://127.0.0.1:8124/index.html    # 终端 B
 | `smoke_yearview.js` | 47 | 隐患 / 巡检 / 培训 / 通知「默认当年 + 年份下拉」 |
 | `smoke_violation.js` | 76 | 安全违章考核单：编号 FZKH-001、默认全年、点编号看照片、**考核情况多选 + 其它手填**、增改删、受限拦截 |
 | `smoke_export_gate.js` | 71 | 受限模式「所有导出一并收紧」：`data.export` 能力点、下载落点（xlsx/docx）双拦、函数入口（台账/模板/照片弹窗）、顶栏导出备份先验密码、日报周报与交接班按钮置灰 + 绕过被拦、通知书与照片页锁 Word 留打印、培训下载项禁用、`[data-export]` 全局兜底、解锁后全部恢复 |
+| `smoke_operator.js` | 12 | 操作人姓名一处配置（`config.operatorName`）：全站不散写、无错字、各类留痕署名人一致 |
+| `smoke_store_safety.js` | 45 | 数据安全：save() 真实结果、配额提示复位、多标签接管与 rev 版本戳（fake-indexeddb 模拟外置） |
+| `smoke_batch2.js` | 43 | 渲染兜底（view.render / view.sub 抛错 → 错误态 + 重试 + 导出诊断信息，不白屏）；导入后 15 个筛选键全量重建；写守卫只认显式 `data-write`（写按钮/菜单项/写弹窗确定键被拦，只读弹窗关闭、错误态重试、打印不再误伤；无权限页切换改走密码弹窗） |
+| `smoke_batch3.js` | 48 | 去掉整包深复制、汇总砍零消费字段、看板月档只算一次、月份条与状态机抽出唯一来源 |
+| `smoke_contract.js` | 33 | DataSource 契约：local 全 Promise、real 的 method/path/信封/204/鉴权、错误归一（network/timeout/http/parse/biz） |
+| `smoke_batch4.js` | 48 | 焦点恢复扩展（多控件/选区/弹窗不抢）、弹窗与下拉键盘无障碍、内联 style 收口、导入重置筛选 |
+| `smoke_real_browser_idb.js` | 22 | 真实无头 Chrome/Edge（CDP）：真 IndexedDB 外置与水合、配额失败可见、真实多标签 storage 同步；找不到浏览器时 SKIP 计 0 失败 |
 
 > 原先只跑「示例数据版」的 11 套（smoke / smoke_code / smoke_crud / smoke_ops / smoke_photos /
 > smoke_print / smoke_reports / smoke_settings / smoke_special / smoke_training / smoke_trend）
@@ -60,6 +67,17 @@ node tests/smoke_shift.js http://127.0.0.1:8124/index.html    # 终端 B
 node tests/serve.js 8132 assets/skeleton
 node tests/smoke_skeleton.js http://127.0.0.1:8132/index.html
 ```
+
+### 静态检查（零依赖，node tests/lint.js）
+
+```bash
+node tests/lint.js examples/safety-desk-blank
+```
+
+覆盖：A 全量 JS 语法编译；B `index.html` 清单（文件存在 / 无重复 / 无孤儿脚本 / 依赖分层顺序 / 路由 id 都有视图实现）；
+C 无 `console.log` 与 `debugger`、操作人姓名只出现在 `config.js`、JS 里不许写静态内联 `style="..."`、
+核心数据模块顶层函数注释覆盖 100%；D 月份工具 / 隐患状态名 / 作业票流转表不得再长出副本。
+退出码 0 全过 / 1 有失败项。
 
 ### 其他
 

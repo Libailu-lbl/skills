@@ -171,11 +171,11 @@ SD.views.notice = (function () {
       onChange: function (y) { f.year = y; ctx.refresh(); }
     }));
 
-    var q = U.h('<input class="input" placeholder="搜标题 / 摘要 / 单位" style="width:190px" data-keep-focus="notice">');
+    var q = U.h('<input class="input w-190" placeholder="搜标题 / 摘要 / 单位" data-keep-focus="notice" aria-label="搜索通知公告">');
     q.value = f.q || '';
     q.addEventListener('input', U.debounce(function () { f.q = q.value; redraw(); }, 250));
     head.appendChild(q);
-    var sortSel = U.h('<select class="ctl-select" style="width:auto"></select>');
+    var sortSel = U.h('<select class="ctl-select w-auto" data-keep-focus="noticeSort" aria-label="排序方式"></select>');
     sortSel.innerHTML = SORTS.map(function (o) {
       return '<option value="' + o.v + '"' + (sort.key === o.v ? ' selected' : '') + '>' + U.esc(o.n) + '</option>';
     }).join('');
@@ -187,7 +187,7 @@ SD.views.notice = (function () {
     var sortFg = U.h('<div class="fg"><label>排序</label></div>');
     sortFg.appendChild(sortSel);
     head.appendChild(sortFg);
-    var addBtn = U.h('<button class="btn sm primary">' + SD.icons.get('plus', 14) + '发布通知</button>');
+    var addBtn = U.h('<button class="btn sm primary" data-write>' + SD.icons.get('plus', 14) + '发布通知</button>');
     addBtn.addEventListener('click', function () { openForm(ctx, null); });
     head.appendChild(addBtn);
 

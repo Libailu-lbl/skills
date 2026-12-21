@@ -25,14 +25,28 @@ SD.comp.dropdown = (function () {
   var U = SD.utils;
   var cur = null;
 
-  function close() {
+  /**
+   * 关闭菜单。restoreFocus=true 时把焦点还给触发按钮（Esc / Tab 关闭时用，
+   * 点菜单项后通常要弹窗，焦点归弹窗管）。
+   * ★ 第四批 #13：监听器不再直接绑 close（resize/scroll 会把事件对象当参数传进来）。
+   */
+  function close(restoreFocus) {
     if (!cur) return;
+    var anchor = cur.anchor;
     if (cur.el.parentNode) cur.el.parentNode.removeChild(cur.el);
     cur = null;
     document.removeEventListener('mousedown', onDown, true);
-    window.removeEventListener('resize', close);
-    window.removeEventListener('scroll', close, true);
+    window.removeEventListener('resize', onViewport);
+    window.removeEventListener('scroll', onViewport, true);
+    if (anchor && anchor.setAttribute && anchor.getAttribute('aria-haspopup')) {
+      anchor.setAttribute('aria-expanded', 'false');
+    }
+    if (restoreFocus && anchor && typeof anchor.focus === 'function') {
+      try { anchor.focus(); } catch (e) {}
+    }
   }
+
+  function onViewport() { close(); }
 
   function onDown(e) {
     if (!cur) return;
@@ -51,8 +65,10 @@ SD.comp.dropdown = (function () {
     var html = '<div class="dd-menu" role="menu">' + items.map(function (it, i) {
       var cls = 'dd-item' + (it.danger ? ' danger' : '') + (it.primary ? ' primary' : '') +
                 (it.disabled ? ' disabled' : '');
+      /* ★ 第二批 #5：写操作菜单项显式标 data-write（受限模式下由写守卫在捕获阶段拦下）；
+         只读项（查看 / 打印 / 导出）不标 —— 菜单项不再靠 .danger/.primary 类名被猜 */
       return '<button type="button" class="' + cls + '" ' +
-             'data-i="' + i + '" role="menuitem"' + (it.disabled ? ' disabled' : '') + '>' +
+             'data-i="' + i + '" role="menuitem"' + (it.write ? ' data-write' : '') + (it.disabled ? ' disabled' : '') + '>' +
              U.esc(it.text) + '</button>';
     }).join('') + '</div>';
 
@@ -83,8 +99,28 @@ SD.comp.dropdown = (function () {
     });
 
     document.addEventListener('mousedown', onDown, true);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', onViewport);
+    window.addEventListener('scroll', onViewport, true);
+
+    /* ★ 第四批 #13：键盘可达 —— 打开即聚焦首项；↑/↓ 循环、Home/End 跳转、
+       Esc 关闭并归还焦点、Tab 关闭后按原方向继续走 */
+    if (anchor && anchor.setAttribute && anchor.getAttribute('aria-haspopup')) {
+      anchor.setAttribute('aria-expanded', 'true');
+    }
+    var btns = Array.prototype.slice.call(el.querySelectorAll('.dd-item'));
+    var enabled = btns.filter(function (b) { return !b.disabled; });
+    if (enabled[0]) { try { enabled[0].focus(); } catch (e) {} }
+    el.addEventListener('keydown', function (e) {
+      var list = Array.prototype.slice.call(el.querySelectorAll('.dd-item')).filter(function (b) { return !b.disabled; });
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return; }
+      if (e.key === 'Tab') { close(true); return; }
+      if (!list.length) return;
+      var i = list.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); list[0].focus(); }
+      else if (e.key === 'End') { e.preventDefault(); list[list.length - 1].focus(); }
+    });
     return el;
   }
 
@@ -98,7 +134,8 @@ SD.comp.dropdown = (function () {
    */
   function opsButton(act, id, text) {
     return '<button type="button" class="btn sm ghost js-ops" data-act="' + U.esc(act) +
-      '" data-id="' + U.esc(id) + '">' + U.esc(text || '操作') + '</button>';
+      '" data-id="' + U.esc(id) + '" aria-haspopup="menu" aria-expanded="false">' +
+      U.esc(text || '操作') + '</button>';
   }
 
   return { open: open, close: close, opsButton: opsButton };

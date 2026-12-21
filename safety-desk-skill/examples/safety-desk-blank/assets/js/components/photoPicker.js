@@ -106,7 +106,7 @@ SD.comp.photoPicker = (function () {
             SD.icons.get('upload', 14) + '添加照片</button>' +
           '<span class="ph-count t-3 t-sm"></span>' +
         '</div>' +
-        '<input type="file" accept="image/*" multiple class="js-ph-file" style="display:none">' +
+        '<input type="file" accept="image/*" multiple class="js-ph-file" hidden>' +
       '</div>'
     );
 

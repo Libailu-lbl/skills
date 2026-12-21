@@ -50,18 +50,43 @@ SD.views.dashboard = (function () {
   /* 等级配色：与台账等级图沿用同一套（红 / 橙 / 黄 / 灰），换页面也认得出来 */
   var LV_COLOR = { major: '#d92d20', large: '#e06c00', general: '#a97600', '': '#8b9ba0' };
 
+  /* ---------------- 单次渲染内的月度结果缓存（★ 2026-12-21 第三批 #7） ----------------
+     renderView 先调 sub() 再调 render()，两者都要当月数字；refreshAll 每次开头清空
+     state._memo，所以这里的缓存只在「一次刷新」内有效，数据改动后下次刷新必然重算。 */
+  function memoOf(state) {
+    if (!state._memo) state._memo = {};
+    return state._memo;
+  }
+  function bundleOf(state, today, ym) {
+    var m = memoOf(state);
+    var k = 'dash:bundle:' + ym;
+    if (!m[k]) m[k] = SD.metrics.inspectionBundle(state.data, today, { ym: ym });
+    return m[k];
+  }
+  function prevStatsOf(state, today, ym) {
+    var m = memoOf(state);
+    var k = 'dash:prev:' + ym;
+    if (!m[k]) m[k] = SD.metrics.inspectionStats(state.data, today, { ym: ym });
+    return m[k];
+  }
+  function monthsOf(state) {
+    var m = memoOf(state);
+    if (!m['dash:months']) m['dash:months'] = SD.metrics.inspectionMonthsOf(state.data);
+    return m['dash:months'];
+  }
+
   function sub(s, state) {
     if (!s) return '';
-    /* ★ 2026-11-12 v1.3.9：看板默认「按月」，页头副标题也要跟着变，否则进页面第一眼
-       看到的还是年度数字，和下面的月度 KPI 打架。
+    /* ★ 2026-12-21 第三批 #7：月档页头与正文共用同一份区间结果（不再重复算 2 遍），
+       并先 normDash 再取 ym —— 避免首次进入（fD 尚未初始化）把月档页头算成年度数。
        只认第 2 参：不传 state（导航摘要、老测试）时仍走年度分支，行为向后兼容。 */
-    var fD = state && state.filters && state.filters.dashboard;
-    if (state && state.data && (!fD || fD.mode !== 'year')) {
-      var R0 = SD.metrics.inspectionRange(s.today, fD && fD.ym);
-      var st0 = SD.metrics.inspectionStats(state.data, s.today, { ym: R0.ym });
-      var ip0 = SD.metrics.inspectionPhotos(state.data, s.today, { ym: R0.ym });
-      return R0.label + ' · 巡检记录 ' + (st0.records || 0) + ' 项 · 隐患 ' + st0.hazardCount +
-        ' 条 · 隐患照片 ' + ip0.totalPhotos + ' 张';
+    if (state && state.data && state.filters) {
+      var f0 = normDash(state.filters.dashboard = state.filters.dashboard || {}, s.today);
+      if (f0.mode !== 'year') {
+        var b0 = bundleOf(state, s.today, f0.ym);
+        return b0.range.label + ' · 巡检记录 ' + (b0.stats.records || 0) + ' 项 · 隐患 ' +
+          b0.stats.hazardCount + ' 条 · 隐患照片 ' + b0.photos.totalPhotos + ' 张';
+      }
     }
     var ip = s.inspectionPhotos || { totalPhotos: 0 };
     var st = s.inspectionStats || { hazardCount: 0, records: 0 };
@@ -129,11 +154,15 @@ SD.views.dashboard = (function () {
        月档才用 `ctx.state.data` 现算，且与年档走**同一个** statsOf/photosOf。 */
     var fD = normDash(ctx.state.filters.dashboard = ctx.state.filters.dashboard || {}, s.today);
     var monthMode = fD.mode === 'month';
-    var R = SD.metrics.inspectionRange(s.today, monthMode ? fD.ym : '');
+    /* ★ 2026-12-21 第三批 #7：月档只算一次 —— inspectionBundle 共用一次筛选同时给出
+       stats + photos，sub() 与 render() 还通过 state._memo 复用；上月环比单独一份
+       （另一个自然月，不能省）。年档仍只读 summary 快照，保证与巡检页同值。 */
+    var curBundle = monthMode ? bundleOf(ctx.state, s.today, fD.ym) : null;
+    var R = curBundle ? curBundle.range : SD.metrics.inspectionRange(s.today, '');
 
-    var ip = monthMode ? SD.metrics.inspectionPhotos(ctx.state.data, s.today, { ym: R.ym })
+    var ip = monthMode ? curBundle.photos
                        : (s.inspectionPhotos || { totalPhotos: 0, totalTasks: 0, totalRecords: 0, byDept: [], trend: { months: [], depts: [] } });
-    var st = monthMode ? SD.metrics.inspectionStats(ctx.state.data, s.today, { ym: R.ym })
+    var st = monthMode ? curBundle.stats
                        : (s.inspectionStats || {
                            records: 0, byStatus: { planned: 0, done: 0, rescheduled: 0, cancelled: 0 },
                            hazardCount: 0, hazardTasks: 0, byLevel: [], byDept: [],
@@ -141,8 +170,8 @@ SD.views.dashboard = (function () {
                            due: { doneOnTime: 0, doneLate: 0, doneNoDue: 0, openOverdue: 0, openInDue: 0, openNoDue: 0 },
                            dueMaxDays: 0, noDue: { count: 0 }, trend: []
                          });
-    var stPrev = monthMode ? SD.metrics.inspectionStats(ctx.state.data, s.today, { ym: R.prevYm }) : null;
-    var monthList = SD.metrics.inspectionMonthsOf(ctx.state.data);
+    var stPrev = monthMode ? prevStatsOf(ctx.state, s.today, R.prevYm) : null;
+    var monthList = monthsOf(ctx.state);
     if (monthMode && !monthList.some(function (m) { return m.ym === fD.ym; })) {
       /* 脏值 / 数据被删后残留的月份：把当前选中项补进列表，让下拉如实显示，
          而不是悄悄跳走（悄悄跳会被当成「我的数据丢了」） */
@@ -185,29 +214,30 @@ SD.views.dashboard = (function () {
         '跨年记录不计入本页任何数字。' + allNote;
     }
 
-    function monthBoxHtml() {
+    function buildMonthBox() {
       /* 年档**不渲染**这块，而不是渲染完再 `hidden`：
          `.dash-range .js-dash-month{ display:flex }` 会盖掉 `[hidden]` 的 display:none
          （作者样式优先于 UA 样式），结果「切年度」后月份条还明晃晃挂在上面 ——
-         这是上一版实测到的坑，别再用 hidden 做显隐。 */
-      if (!monthMode) return '';
-      var opts = monthList.map(function (m) {
-        return '<option value="' + U.esc(m.ym) + '"' + (m.ym === fD.ym ? ' selected' : '') + '>' +
-          U.esc(m.ym.slice(0, 4)) + ' 年 ' + Number(m.ym.slice(5)) + ' 月 · ' + m.records + ' 项</option>';
-      }).join('');
+         这是上一版实测到的坑，别再用 hidden 做显隐。
+         ★ 2026-12-21 第三批 #9：‹ › / 下拉 / 回到本月 改用公共 monthNav 组件。 */
+      if (!monthMode) return null;
+      var nav = SD.comp.monthNav.build({
+        value: fD.ym, cur: U.ym(s.today), months: monthList,
+        tip: '选择月份（只列出有数据的年月）',
+        prevTitle: '上一月（只走有数据的月份）',
+        nextTitle: '下一月（只走有数据的月份）',
+        keepFocus: 'dash-month',
+        onChange: function (ym) { fD.ym = ym; ctx.refresh(); }
+      });
+      /* 组件根节点即原来的 .fg.js-dash-month（直接挂按钮，不套额外层级，桌面/移动布局不变） */
+      nav.className = 'fg js-dash-month month-nav';
       /* 当月一条都没有、但上月有数据时，给个一键跳转 —— 月初进来看空页最容易被当成故障 */
       var prevHit = monthList.filter(function (m) { return m.ym === R.prevYm; })[0];
-      var jump = (monthMode && !st.records && prevHit && prevHit.records)
-        ? '<button type="button" class="btn sm ghost js-m-go" data-ym="' + U.esc(prevHit.ym) + '">' +
-          '上月有 ' + prevHit.records + ' 项 ›</button>'
-        : '';
-      return '<div class="fg js-dash-month">' +
-        '<button type="button" class="btn sm ghost js-m-prev" title="上一月（只走有数据的月份）">‹</button>' +
-        '<select class="ctl-select js-m-sel" data-keep-focus="dash-month" title="选择月份（只列出有数据的年月）">' +
-          opts + '</select>' +
-        '<button type="button" class="btn sm ghost js-m-next" title="下一月（只走有数据的月份）">›</button>' +
-        (fD.ym === U.ym(s.today) ? '' : '<button type="button" class="btn sm ghost js-m-now">回到本月</button>') +
-        jump + '</div>';
+      if (!st.records && prevHit && prevHit.records) {
+        nav.appendChild(U.h('<button type="button" class="btn sm ghost js-m-go" data-ym="' +
+          U.esc(prevHit.ym) + '">上月有 ' + prevHit.records + ' 项 ›</button>'));
+      }
+      return nav;
     }
 
     var rangeBar = U.h(
@@ -216,11 +246,12 @@ SD.views.dashboard = (function () {
           '<button type="button" class="chip' + (monthMode ? ' on' : '') + '" data-mode="month">按月</button>' +
           '<button type="button" class="chip' + (monthMode ? '' : ' on') + '" data-mode="year">看年度</button>' +
         '</div>' +
-        monthBoxHtml() +
         '<span class="spacer"></span>' +
         '<div class="t-3 t-sm js-year-scope">' + scopeText() + '</div>' +
       '</div>'
     );
+    var mbox = buildMonthBox();
+    if (mbox) rangeBar.insertBefore(mbox, rangeBar.querySelector('.spacer'));
 
     rangeBar.addEventListener('click', function (e) {
       var chip = e.target.closest('[data-mode]');
@@ -230,19 +261,7 @@ SD.views.dashboard = (function () {
         return;
       }
       var jump = e.target.closest('.js-m-go');
-      if (jump) { fD.ym = jump.getAttribute('data-ym'); ctx.refresh(); return; }
-      if (e.target.closest('.js-m-now')) { fD.ym = U.ym(s.today); ctx.refresh(); return; }
-      var back = e.target.closest('.js-m-prev'), fwd = e.target.closest('.js-m-next');
-      if (!back && !fwd) return;
-      /* 列表是倒序（新 → 旧）：‹ 上一月 = 索引 +1（更早），› 下一月 = 索引 -1 */
-      var idx = monthList.map(function (m) { return m.ym; }).indexOf(fD.ym);
-      var j = idx + (back ? 1 : -1);
-      if (j >= 0 && j < monthList.length) { fD.ym = monthList[j].ym; ctx.refresh(); }
-    });
-    var mSel = rangeBar.querySelector('.js-m-sel');
-    if (mSel) mSel.addEventListener('change', function () {
-      var v = String(mSel.value || '');
-      if (/^\d{4}-(0[1-9]|1[0-2])$/.test(v)) { fD.ym = v; ctx.refresh(); }
+      if (jump) { fD.ym = jump.getAttribute('data-ym'); ctx.refresh(); }
     });
     host.appendChild(rangeBar);
 
@@ -316,7 +335,7 @@ SD.views.dashboard = (function () {
       ].forEach(function (x, i, arr) {
         /* 三格在 .rpt-kv（auto-fill 180px）里会排成 2 + 1，最后一格独占一行更整齐，
            否则第三格孤零零挂在左下角，看着像漏排 */
-        kvBox.appendChild(U.h('<div class="kv"' + (i === arr.length - 1 ? ' style="grid-column:1/-1"' : '') + '>' +
+        kvBox.appendChild(U.h('<div class="kv' + (i === arr.length - 1 ? ' kv-wide' : '') + '">' +
           '<span class="kv-k">' + U.esc(x.k) + '</span>' +
           '<span class="kv-v">' + U.esc(x.v) + '</span>' +
           '<span class="kv-note">' + U.esc(x.note) + '</span></div>'));
@@ -335,7 +354,7 @@ SD.views.dashboard = (function () {
         return U.esc(d.dept) + ' <b class="t-2">' + d.hazardCount + '</b> 条';
       });
       var dMore = st.byDept.length > 5 ? '　等 ' + st.byDept.length + ' 个部门' : '';
-      deptHost.appendChild(U.h('<div class="t-3 t-sm js-insp-dept" style="margin-top:8px">' +
+      deptHost.appendChild(U.h('<div class="t-3 t-sm js-insp-dept mt-8">' +
         '<b class="t-2">分部门隐患条数</b>　' + dParts.join(' · ') + dMore + '</div>'));
     }
 
@@ -356,7 +375,7 @@ SD.views.dashboard = (function () {
           : { title: '暂无逾期', desc: '所有已设期限的隐患都还在期限内。' }));
       } else {
         var maxOverdue = dueDepts.reduce(function (a, d) { return Math.max(a, d.overdue); }, 0) || 1;
-        dueBox.innerHTML = '<div class="t-3 t-sm" style="margin-bottom:6px">分部门逾期未整改（按条数）</div>' +
+        dueBox.innerHTML = '<div class="t-3 t-sm mb-6">分部门逾期未整改（按条数）</div>' +
           '<div class="js-due-bars"></div>';
         dueBox.querySelector('.js-due-bars').innerHTML = SD.comp.chart.bars({
           /* neutral：逾期条数是「数量」不是「比率」，少不代表好，沿用照片卡的语义 */
@@ -669,20 +688,20 @@ SD.views.dashboard = (function () {
     host.appendChild(SD.comp.noteCard.build({
       key: 'dashboard',
       html:
-      '<div style="margin-top:4px"><b>一、隐患照片（主口径）</b>　统计「安全巡检 → 新增巡检任务」里上传的' +
+      '<div class="mt-4"><b>一、隐患照片（主口径）</b>　统计「安全巡检 → 新增巡检任务」里上传的' +
       '<b>隐患照片张数</b>（字段原名「巡查照片」，2026-11-10 更名，存储键不变，历史记录照常计数）。' +
       '部门归属取巡检任务的「责任部门」（★ 2026-11-12 起：一张单可拆多部门，改按<b>明细行</b>的部门归属），' +
       '未填的归「未指定部门」，因此<b>各部门相加恒等于总张数</b>；' +
       '按巡检<b>计划日期</b>归月；任务改期或取消时，已上传的照片仍然计入（照片是现场证据，不随任务状态消失）。<br>' +
       '<b>隐患类型分布</b>同属巡检口径，但计的是<b>次数</b>：一处有照片的隐患记一次（按明细行；老记录 = 该任务，含未分类），' +
       '所以类型合计 = 有隐患照片的上报处数，不等于照片张数 —— 照片是证据，一次上报是一个事件。</div>' +
-      '<div style="margin-top:4px"><b>二、隐患台账（仅作对照快照）</b>　台账仍在「隐患整改」模块里维护，' +
+      '<div class="mt-4"><b>二、隐患台账（仅作对照快照）</b>　台账仍在「隐患整改」模块里维护，' +
       '本页只保留一行对照：<b>台账 ' + (s.totalHazards || 0) + ' 条</b>（已闭环 ' + (s.closedCount || 0) + ' 条）—— ' +
       '这一行是<b>全期数字，不随本页年份过滤</b>（台账模块自己带年份筛选）；' +
       '闭环率、逾期未闭环、延期跟进一律以台账为准。' +
       '原「隐患趋势」与「各部门整改率」两张图已改为巡检口径，<b>不再重复展示台账</b>，' +
       '避免两套整改率在同一屏里各说各话。</div>' +
-      '<div style="margin-top:4px"><b>三、巡检的隐患条数与整改状态（2026-11-12 全巡检口径）</b>　' +
+      '<div class="mt-4"><b>三、巡检的隐患条数与整改状态（2026-11-12 全巡检口径）</b>　' +
       '「隐患条数」= 巡检表单（或分部门明细）里人工填写的条数之和，' +
       '<b>不是照片张数、也不是任务数</b>；部门归属未填归「未指定部门」，因此<b>各单位条数相加恒等于总条数</b>。' +
       '整改状态由证据推导、不另设字段：<b>有「整改日期」= 已整改</b>；<b>只有「整改照片」= 整改中</b>；两者都没有 = 未整改。' +
@@ -699,7 +718,7 @@ SD.views.dashboard = (function () {
       '与「各部门隐患」能把同一张单拆到不同部门，而副标题里的「巡检记录 N 项」仍是单据数，不会被拆成多张。' +
       '老记录没有明细，自动视为<b>一行</b>，历史数字一个不变。' +
       '<b>巡检隐患不会自动生成隐患台账记录</b>，所以本页只讲巡检，不折算台账。</div>' +
-      '<div style="margin-top:4px"><b>四、统计范围（年 / 月两档，2026-11-12 v1.3.9）</b>　' +
+      '<div class="mt-4"><b>四、统计范围（年 / 月两档，2026-11-12 v1.3.9）</b>　' +
       '本页顶部可切<b>「按月」</b>（默认，进入即当月）与<b>「看年度」</b>：' +
       '<b>年档只统计当前自然年</b>（按巡检计划日期归年），跨年记录<b>不计入</b> KPI、隐患条数、整改三态、' +
       '整改期限、隐患照片、类型分布、等级分布、各部门条数与整改率、以及两张趋势图的任何一项；' +
@@ -713,7 +732,7 @@ SD.views.dashboard = (function () {
       '所以它可能大于本月「上报」；KPI 里的「已整改」仍是「本月上报且已整改」，两者不等属正常，' +
       '图例会单独标出补进来的条数。<b>逾期与最长逾期按「截至今天」判定</b>：看的是「该月上报的隐患到现在还剩多少没改」，' +
       '不是「该月月底快照」，因此回看往年月份时逾期条数可能大于当时，属正常。</div>' +
-      '<div style="margin-top:4px">两条口径（照片<b>张数</b> / 隐患<b>条数</b>）在页面各段标题里已分别注明，不混算；' +
+      '<div class="mt-4">两条口径（照片<b>张数</b> / 隐患<b>条数</b>）在页面各段标题里已分别注明，不混算；' +
       '台账数字只保留上面一行快照。</div>'
     }));
   }

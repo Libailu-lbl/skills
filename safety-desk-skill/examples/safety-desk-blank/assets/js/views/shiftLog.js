@@ -163,34 +163,13 @@ SD.views.shiftLog = (function () {
      再没有就归入「当月」，避免记录从月视图里整个消失。
      月份只是**列表的视图过滤**：不写库、不改数据、不影响顶部日期/班次编辑区，
      也不影响打印与导出（打印/导出仍按当前编辑的那一天出件）。 */
-  function monthOf(dateStr) {
-    var m = String(dateStr == null ? '' : dateStr).slice(0, 7);
-    var hit = /^(\d{4})-(\d{2})$/.exec(m);
-    if (!hit) return '';
-    var mo = Number(hit[2]);
-    /* 「2019-13」这种脏值也要判无效：<input type="month"> 认不了，列表会莫名空掉 */
-    return (mo >= 1 && mo <= 12) ? m : '';
-  }
-
-  /** 一条记录归哪个月（见上面的口径说明） */
-  function monthOfRec(r, fallback) {
-    return monthOf(r && r.date) || monthOf(r && r.updatedAt) || fallback;
-  }
-
-  /** '2026-11' → '2026年11月' */
-  function fmtMonth(m) {
-    if (!m) return '';
-    return m.slice(0, 4) + '年' + Number(m.slice(5, 7)) + '月';
-  }
-
-  /** 月份加减，跨年自动处理：('2026-01', -1) → '2025-12' */
-  function shiftMonth(m, delta) {
-    var y = Number(m.slice(0, 4));
-    var mo = Number(m.slice(5, 7)) + delta;
-    y += Math.floor((mo - 1) / 12);
-    mo = ((mo - 1) % 12 + 12) % 12 + 1;
-    return y + '-' + (mo < 10 ? '0' : '') + mo;
-  }
+  /* ★ 2026-12-21 第三批 #9：月份工具与月份条统一收在 SD.comp.monthNav（components/yearBar.js），
+     本文件只保留薄别名，不再各写一份解析 / 加减 / 按钮组。 */
+  var MB = SD.comp.yearBar;
+  function monthOf(dateStr) { return MB.monthOf(dateStr); }
+  function monthOfRec(r, fallback) { return MB.monthOfRecord(r, ['date', 'updatedAt'], fallback); }
+  var fmtMonth = MB.fmtMonth;
+  var shiftMonth = MB.shiftMonth;
 
   function statOf(rec) {
     var bad = (rec.checks || []).filter(function (x) { return x === 'bad'; }).length;
@@ -295,7 +274,7 @@ SD.views.shiftLog = (function () {
         SD.icons.get('lock', 13) + ' 只读</span>'));
     }
 
-    var dateIn = U.h('<input class="input" type="date" style="width:150px" data-keep-focus="shiftDate" title="记录日期">');
+    var dateIn = U.h('<input class="input w-150" type="date" data-keep-focus="shiftDate" title="记录日期" aria-label="记录日期">');
     dateIn.value = f.date;
     dateIn.addEventListener('change', function () {
       if (!dateIn.value) return;
@@ -305,7 +284,7 @@ SD.views.shiftLog = (function () {
     bar.appendChild(U.h('<label class="sl-fld"><span>日期</span></label>'));
     bar.appendChild(dateIn);
 
-    var shiftSel = U.h('<select class="input ctl-select" style="width:110px" title="班次"></select>');
+    var shiftSel = U.h('<select class="input ctl-select w-110" data-keep-focus="shiftSel" title="班次" aria-label="班次"></select>');
     shifts().forEach(function (x) {
       var o = U.h('<option></option>');
       o.value = x.v; o.textContent = x.n;
@@ -324,12 +303,12 @@ SD.views.shiftLog = (function () {
 
     /* 一键钩选：19 项一个个点太累，整表一次搞定（受限用户没有） */
     if (!ro) {
-      var allOkBtn = U.h('<button class="btn sm ghost js-sl-allok" title="一键把 19 个检查项全部勾成「√ 正常」">' +
+      var allOkBtn = U.h('<button class="btn sm ghost js-sl-allok" data-write title="一键把 19 个检查项全部勾成「√ 正常」">' +
         SD.icons.get('check', 13) + '全部 √ 正常</button>');
       allOkBtn.addEventListener('click', function () { setAll('ok'); });
       bar.appendChild(allOkBtn);
 
-      var clrBtn = U.h('<button class="btn sm ghost js-sl-clr" title="一键清空所有检查情况">清空勾选</button>');
+      var clrBtn = U.h('<button class="btn sm ghost js-sl-clr" data-write title="一键清空所有检查情况">清空勾选</button>');
       clrBtn.addEventListener('click', function () { setAll(''); });
       bar.appendChild(clrBtn);
     }
@@ -364,7 +343,7 @@ SD.views.shiftLog = (function () {
     }
 
     if (!ro) {
-      var saveBtn = U.h('<button class="btn primary" title="保存这一天的记录（同一天同一班次会覆盖）">' +
+      var saveBtn = U.h('<button class="btn primary" data-write title="保存这一天的记录（同一天同一班次会覆盖）">' +
         SD.icons.get('check', 14) + (cur.id ? '保存修改' : '保存记录') + '</button>');
       saveBtn.addEventListener('click', function () { save(cur); });
       bar.appendChild(saveBtn);
@@ -390,7 +369,7 @@ SD.views.shiftLog = (function () {
       bits.push('已检查 ' + st.done + ' / ' + ITEMS.length + ' 项');
       if (st.bad) bits.push('异常 ' + st.bad + ' 项');
       statusBox.appendChild(U.h('<span class="t-2 t-sm">' + U.esc(bits.join('　·　')) + '</span>'));
-      if (st.bad) statusBox.appendChild(U.h('<span class="badge badge-danger" style="margin-left:8px">待整改</span>'));
+      if (st.bad) statusBox.appendChild(U.h('<span class="badge badge-danger ml-8">待整改</span>'));
     }
 
     function paintSheet() {
@@ -407,7 +386,7 @@ SD.views.shiftLog = (function () {
          D:E 合并留给日期（原表 D3/E3 本来就没框） */
       var meta = U.h('<tr>' +
         '<td class="sl-meta" colspan="3">厂区：<b>' + U.esc(cfg().plant) + '</b>　　部门：<b>' + U.esc(cfg().dept) + '</b>' +
-          '　　巡检人员：<input class="sl-inline js-sl-insp" maxlength="12" placeholder="可留空手签" style="width:110px"' +
+          '　　巡检人员：<input class="sl-inline js-sl-insp w-110" maxlength="12" placeholder="可留空手签"' +
           (ro ? ' disabled' : '') + '>　　班次：<span class="js-sl-shift"></span></td>' +
         '<td class="sl-meta" colspan="2">日期：<span class="js-sl-date"></span></td></tr>');
       meta.querySelector('.js-sl-insp').value = cur.inspector || '';
@@ -506,7 +485,7 @@ SD.views.shiftLog = (function () {
           row.appendChild(inp);
           if (!ro) {
             if (i === 0) row.appendChild(U.h('<span class="sl-ev-space"></span>'));
-            var del = U.h('<button class="sl-ev-del" title="删除第 ' + (i + 1) + ' 条" aria-label="删除第 ' + (i + 1) + ' 条">×</button>');
+            var del = U.h('<button class="sl-ev-del" data-write title="删除第 ' + (i + 1) + ' 条" aria-label="删除第 ' + (i + 1) + ' 条">×</button>');
             del.addEventListener('click', function () {
               cur.events.splice(i, 1);
               paintList();
@@ -520,7 +499,7 @@ SD.views.shiftLog = (function () {
       if (!ro) {
         var tool = U.h('<div class="sl-ev-tool"></div>');
 
-        var add = U.h('<button class="btn sm ghost sl-ev-add">＋ 添加一条</button>');
+        var add = U.h('<button class="btn sm ghost sl-ev-add" data-write>＋ 添加一条</button>');
         add.addEventListener('click', function () {
           cur.events.push('');
           paintList();
@@ -533,9 +512,9 @@ SD.views.shiftLog = (function () {
            参照《每日安全记录.xlsx》「每日简记」表：A 列日期只在每天第一行出现，
            B 星期 / C 班次 / D 主要工作 / E 完成情况 / F 备注；
            导入时把「所选日期」这一天的所有行按 D/E/F 拼成事件，逐条填入备注。 */
-        var imp = U.h('<button class="btn sm ghost sl-ev-import" title="从「每日安全记录.xlsx」导入所选日期当天的备注事件">' +
+        var imp = U.h('<button class="btn sm ghost sl-ev-import" data-write title="从「每日安全记录.xlsx」导入所选日期当天的备注事件">' +
           SD.icons.get('upload', 13) + '从每日记录导入</button>');
-        var fileIn = U.h('<input type="file" accept=".xlsx,.xls,.csv" style="display:none">');
+        var fileIn = U.h('<input type="file" accept=".xlsx,.xls,.csv" hidden>');
         imp.addEventListener('click', function () { fileIn.click(); });
         fileIn.addEventListener('change', function () {
           importEventsFromDaily(fileIn.files && fileIn.files[0]);
@@ -600,25 +579,16 @@ SD.views.shiftLog = (function () {
     var card = U.h('<section class="card sl-history">' +
       '<div class="card-head">' +
         '<div><h3>交接班记录</h3><div class="sub">' + U.esc(headSub) + '</div></div>' +
-        '<div class="sl-monthbar">' +
-          '<div class="month-nav">' +
-            '<button type="button" class="btn sm ghost js-m-prev" title="上一月" aria-label="上一月">‹</button>' +
-            '<input type="month" class="input js-m-input" value="' + U.esc(f.month) + '" aria-label="选择月份">' +
-            '<button type="button" class="btn sm ghost js-m-next" title="下一月" aria-label="下一月">›</button>' +
-            (f.month === CUR_MONTH ? '' : '<button type="button" class="btn sm ghost js-m-now">回到本月</button>') +
-          '</div>' +
-        '</div>' +
+        '<div class="sl-monthbar js-month-host"></div>' +
       '</div>' +
       '<div class="js-body"></div></section>');
     var hbody = card.querySelector('.js-body');
     host.appendChild(card);
 
-    card.querySelector('.js-m-prev').addEventListener('click', function () { goMonth(shiftMonth(f.month, -1)); });
-    card.querySelector('.js-m-next').addEventListener('click', function () { goMonth(shiftMonth(f.month, 1)); });
-    var mInput = card.querySelector('.js-m-input');
-    mInput.addEventListener('change', function () { goMonth(mInput.value); });
-    var mNow = card.querySelector('.js-m-now');
-    if (mNow) mNow.addEventListener('click', function () { goMonth(CUR_MONTH); });
+    /* 月份切换条（公共组件，★ 第三批 #9）：‹ › / 月份输入 / 回到本月 */
+    card.querySelector('.js-month-host').appendChild(SD.comp.monthNav.build({
+      value: f.month, cur: CUR_MONTH, keepFocus: 'shiftMonth', onChange: goMonth
+    }));
 
     var sorted = monthList.slice().sort(function (a, b) {
       if (a.date === b.date) return shiftName(a.shift) > shiftName(b.shift) ? 1 : -1;
@@ -687,7 +657,7 @@ SD.views.shiftLog = (function () {
                导出在 exportXlsx 入口还有一道守卫，这里禁用是为了不让人白点。
                导出按 data.export 判，删除按 data.write 判，两个能力点分开。 */
             { act: 'xls', text: noExp ? '导出 Excel（受限模式不可用）' : '导出 Excel', disabled: noExp },
-            { act: 'del', text: ro ? '删除（受限模式不可用）' : '删除', danger: true, disabled: ro }
+            { act: 'del', text: ro ? '删除（受限模式不可用）' : '删除', danger: true, write: true, disabled: ro }
           ],
           onPick: function (it) {
             if (it.act === 'open') { f.date = r.date; f.shift = r.shift; ctx.refresh(); }

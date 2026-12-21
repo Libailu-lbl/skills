@@ -398,7 +398,8 @@ Excel / WPS 直接打开。
 | 待办事项 | 截至当日在途（`metrics.buildTodos`） | 截至周末在途 |
 
 聚合结果同时驱动**页面预览**（指标卡 + 分节表，七节）与**Excel 导出**（`SD.report.exportSections` / `SD.report.toSheets`，只出前四节）。
-填报人 / 部门默认 `王安全 / 安环部`，如需改可在 `views/reportCommon.js` 顶部常量调整。
+填报人默认取 `config.js` 的 `operatorName`（当前「王安全」），部门默认「安环部」。
+改操作人只需改 `config.js` 一处，隐患 / 作业票 / 通知书流转留痕与报表填报人会一起生效。
 
 ### 3) 作业票「申请人」不再单列
 
@@ -2232,3 +2233,66 @@ Chrome 已禁止顶级导航到 `data:`）、Office 只能「下载」后用 WPS
 「缝制中心隐患趋势」这张图**数据仍是全厂巡检**（按计划日期归月 / 归日，两张线：上报、已整改），
 没有按部门过滤。如果这个标题的意思是"只看缝制中心"，那还需要在 `inspectionStats` 上按
 `problems[].dept` / 顶层 `dept` 加一层范围过滤 —— 本轮按您的要求**只改标题**，未动取数。
+
+---
+
+## 二·三十五、全面体检后的四批整改（2026-12-21，v1.5.0）
+
+对照 2026-12-21 全面体检的 13 项问题，分四批完成并合并为 **v1.5.0**。
+本版**不改业务口径**；改的是数据安全、署名唯一来源、异常兜底、性能与工程化。
+
+### 一、改了什么（按批次 / 问题编号）
+
+| 批次 | 编号 | 改动 | 主要文件 |
+|---|---|---|---|
+| 一 | #1 | 存储安全：快照带单调 `rev`；写入前对比本地已有 `rev` 取较大者 +1；`save()` 在未启用外置时返回 `boolean`、启用外置时返回 `Promise<boolean>`；新增 `flush()` / `lastSave()` / `rev()`；写失败每轮只提示一次、成功一次即复位；`storage` 事件 + `checkExternal()` 接管其他标签页的新快照并触发 `onExternalChange`（`app.js` 自动 toast + reload） | `store.js`、`app.js` |
+| 一 | #2 | 操作人统一读 `CONFIG.operatorName`（`config.js` 唯一一处，当前「王安全」）；原 9 处硬编码与错字「李伯陆」全部清除 | `config.js`、`dataSource.js`、`app.js`、`hazard.js`、`specPermit.js`、`reportCommon.js`、`inspection.js`、`violation.js`、`printNotice.js` |
+| 二 | #3 | 渲染兜底：`view.sub()` / `view.render()` / 路由查找任一抛错只把 `#view` 换成错误态（「页面渲染失败」+ 重试 + 导出诊断信息），导航与其它页面不受影响；诊断快照只含路由 / 错误栈 / 角色 / 存储 `rev` / 集合条数，不含业务正文与照片 | `app.js`、`stateView.js` |
+| 二 | #4 | 导入备份后 `state.filters = defaultFilters()` 整体重建 **15 个筛选键**（14 个命名空间 + `todoKind`），不再只重置 4 类把看板月份 / 工作看板 / 交接班 / 违章 / 报表筛选丢成 `undefined` | `app.js` |
+| 二 | #5 | 写操作守卫只认显式 `[data-write]`：视图写按钮、下拉菜单写项（`item.write: true`）、有 `onOk` 且非 `readonly` 的弹窗确定键自动打标；只读弹窗关闭 / 错误态重试 / 打印不再误伤；无权限占位页的「切换为安全员」改走六位密码弹窗（原免密直切） | `app.js`、`dialog.js`、`dropdown.js`、`listItem.js`、各视图 |
+| 三 | #6 | 去掉整包深复制：`fetchAll()` 直接返回 `SD.store.data()` 引用；待办一键推进改「先接口、成功后 `reload()`」，删除 `U.clone(state.data)` 回滚快照与乐观镜像（失败时数据未改，只需 toast） | `dataSource.js`、`app.js` |
+| 三 | #7 | `summarize()` 不再计算视图未消费的 `deptRates / deptTrend / typeDist / trend`，`inspectionStats` 不再产出 `fixTasks`（独立函数仍保留导出）；新增 `inspectionBundle(data, today, scope)` 一次筛选同时给出 `{range, stats, photos}`；看板月档由 3~5 次重算改为 1 次 bundle + 1 次上月统计 | `metrics.js`、`dashboard.js` |
+| 三 | #9 | 月份工具收口到 `components/yearBar.js`（`monthOf / monthOfRecord / fmtMonth / shiftMonth` + `SD.comp.monthNav.build`），看板 / 交接班 / 作业票共用；隐患状态名与作业票流转表收口到 `metrics.js`（`hazardStatusName / PERMIT_TRANSITIONS / PERMIT_ACTION_NAME / permitNext / permitOptions`） | `yearBar.js`、`metrics.js`、`dataSource.js`、`app.js`、`shiftLog.js`、`specPermit.js`、`dashboard.js` |
+| 四 | #8 | `request()` real 分支错误归一：统一抛出 `Error`，带 `kind`（`network / timeout / http / parse / biz`）、`status` / `code`、`path` 与可直接展示的中文 `message`；成功分支兼容信封 / 裸数据、204/205 与空体（`null`）；暴露 `SD.api.request` | `dataSource.js` |
+| 四 | #10 | 测试盲区：新增真实浏览器 IndexedDB / 多标签自检（无头 Chrome/Edge + CDP，无浏览器时 SKIP）；导入重置、姓名一致性、写守卫均有断言 | `safety-desk_dev/smoke_real_browser_idb.js` 等 |
+| 四 | #11 | 新增零依赖 `lint.js`：全量 JS 语法、`index.html` 文件清单与加载分层顺序、路由闭环、无 `console.log` / `debugger`、姓名唯一来源、禁止写死静态 `style="..."`、核心模块顶层函数 JSDoc 100%、月份工具 / 状态机唯一来源；核心模块补齐函数注释 | `safety-desk_dev/lint.js`、`store.js`、`dataSource.js`、`metrics.js`、`auth.js` |
+| 四 | #12 | 内联样式收口：JS 里 `style=` 只保留运行时拼接（百分比 / 部门色 / 弹窗宽度等）；固定间距 / 宽度 / 对齐改用 `.mt-* / .mb-* / .w-* / .ta-l·c·r` 与语义类（`.insp-sum / .row-actions / .dlg-msg / .form-sep / .kv-wide / .pp-one / .spinner-on-primary / .kw-dot.c-* / .todo-check.is-off / .input-readonly / .field-inline`），统一追加在 `components.css` 末尾 | `components.css`、各视图 / 组件 |
+| 四 | #13 | 焦点保持扩展：`[data-keep-focus]` 优先、视图内有 `id` 的控件兜底、恢复选区；弹窗打开聚焦首个可操作控件、Tab 在弹窗内循环、Esc 关闭并把焦点还给触发按钮、嵌套弹窗只关最上层；下拉菜单 `aria-haspopup / aria-expanded`、↑↓ 循环、Home / End、Esc 归还焦点；`#toastRoot` 加 `role="status" aria-live="polite"` | `app.js`、`dialog.js`、`dropdown.js`、`index.html`、`table.js`、各视图 |
+
+> 另修了两处**旧测试随日期漂移**的失败（非产品缺陷）：`smoke_inspection_photos` 改用「全部」档位断言区域列；
+> `smoke_excelio` 的证书到期日改为相对今天生成（+300 / +30 / −30 天）。
+
+### 二、行为与契约变化（写扩展脚本 / 接后端前先读）
+
+- `store.save()`：未启用外置时返回 `boolean`，启用外置时返回 `Promise<boolean>`；需要等落盘结果的调用方
+  请 `await save()` 或 `await store.flush()`，结果看 `store.lastSave()`（`{ok, error, rev, at}`）。
+  多标签以「后写者落盘 + 冲突提示 + 另一标签自动整份接管」为准，不做字段级合并。
+- `state.data` 与 store 数据是**同一引用**（去掉深拷贝后的约定）：视图层只读，写操作一律走 `SD.api.*`。
+- 汇总快照 `summary` 不再有 `deptRates / deptTrend / typeDist / trend`；`inspectionStats()` 不再带 `fixTasks`。
+  需要现算请用 `SD.metrics.inspectionStats(data, today, scope)`、`inspectionPhotos(...)` 或
+  `inspectionBundle(data, today, scope)`；独立导出函数（`deptRates / deptTrend / typeDist / hazardTrend`）仍在。
+- 导入备份后 `state.filters` 按 `defaultFilters()` 15 键重建（见 `app.js`）；扩展新筛选请加进 `defaultFilters()`。
+- 任何写操作按钮 / 菜单项必须显式标 `data-write`（下拉项写 `item.write: true`）；`dialog.open({ onOk })`
+  且非 `readonly` 时确定键自动带 `data-write`。无权限占位页切换安全员需输入六位密码。
+- `dataSource.request()` 的 real 错误对象字段：`kind / message / status / code / path`；
+  返回 `204/205` 或空体时为 `null`。
+- 页面渲染异常由 `renderView()` 兜底成错误态，并在控制台留一条 `console.error('[renderView]', err)`（便于排障）；
+  错误态的「导出诊断信息」优先下载 JSON，不支持下载的环境改为可复制文本弹窗。
+- 月份切换条统一用 `SD.comp.monthNav.build({ value, cur, onChange, months?, keepFocus? })`；
+  `months` 传入时渲染有数据月份下拉（看板），不传时渲染 `<input type="month">`（交接班 / 作业票）。
+
+### 三、自检（v1.5.0）
+
+- 冒烟套件 **26 套 1825 项**全绿（工作区与技能示例版各一份）：
+  原 19 套 1574 项 + `smoke_operator` 12 + `smoke_store_safety` 45 + `smoke_batch2` 43 +
+  `smoke_batch3` 48 + `smoke_contract` 33 + `smoke_batch4` 48 + `smoke_real_browser_idb` 22。
+- 静态检查 `lint.js` 20 项全过；真实无头 Chrome 体检：15 个路由在 1440 / 390 下无 console error、
+  无坏图、无（除违章页 390 的 15px 筛选组外）横向溢出。
+- 交付目录仍 **67 个文件**（`components.css` 未拆文件），v1.5.0 实测字节数见迁移文档与文件清单。
+
+### 四、已知待办（下一轮再动）
+
+- 390 视口下「安全违章考核单」筛选条「时间范围」组（两个 150px 日期框不换行）横向溢出 15px。
+- 导入备份时 `importJSON()` 同步返回成功、`save()` 异步落盘，提示「导入成功」早于真正写盘。
+- 看板「缝制中心隐患趋势」标题与全厂数据口径的对应关系待确认（见上一节）。
+- 看板月份条在最早 / 最新有数据月份处 `‹ ›` 未置禁用态；「清空统计」按钮未标 `data-write`（受限下先弹确认再被拦）。

@@ -153,7 +153,7 @@ SD.comp.docAttach = (function () {
           ? '<div class="da-thumb"><img src="' + U.esc(d.dataUrl) + '" alt="' + U.esc(d.name) + '"></div>'
           : '');
     }).join('') +
-      '<div class="t-3 t-sm" style="margin-top:8px">' +
+      '<div class="t-3 t-sm mt-8">' +
       'PDF 与图片可在这里直接打开；Word / Excel / PPT 浏览器不能内联显示，点「下载」后用 Office / WPS 打开。' +
       '</div>' +
       '</div>';
